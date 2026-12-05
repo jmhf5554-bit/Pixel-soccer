@@ -17,6 +17,10 @@ export interface DrawPlayerOptions {
   hasBall?: boolean;
   number?: number;
   isControlled?: boolean;
+  isPassTarget?: boolean;
+  isNextSwitch?: boolean;
+  isSliding?: boolean;
+  stamina?: number;
   nameLabel?: string;
 }
 
@@ -44,6 +48,10 @@ export function drawPixelPlayer(ctx: CanvasRenderingContext2D, opts: DrawPlayerO
     isCelebrating = false,
     number = 10,
     isControlled = false,
+    isPassTarget = false,
+    isNextSwitch = false,
+    isSliding = false,
+    stamina,
     nameLabel,
   } = opts;
 
@@ -58,14 +66,25 @@ export function drawPixelPlayer(ctx: CanvasRenderingContext2D, opts: DrawPlayerO
   ctx.save();
   ctx.translate(Math.round(x), Math.round(y));
 
+  // Pass target highlight ring under teammate
+  if (isPassTarget) {
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.9)';
+    ctx.lineWidth = Math.max(1.5, p * 0.5);
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.ellipse(0, 1 * p, 8 * p, 3 * p, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
   // Controlled player indicator ring under feet
   if (isControlled) {
-    ctx.fillStyle = 'rgba(250, 204, 21, 0.38)';
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.34)';
     ctx.beginPath();
-    ctx.ellipse(0, 1 * p, 7.5 * p, 2.8 * p, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 1 * p, 8 * p, 3 * p, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = '#facc15';
-    ctx.lineWidth = Math.max(1.5, p * 0.55);
+    ctx.lineWidth = Math.max(1.5, p * 0.6);
     ctx.stroke();
   }
 
@@ -75,11 +94,15 @@ export function drawPixelPlayer(ctx: CanvasRenderingContext2D, opts: DrawPlayerO
   ctx.ellipse(0, 1 * p, 6 * p, 2.1 * p, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Diving rotation for goalkeeper
+  // Diving rotation for goalkeeper or slide tackle tilt
   if (isDiving !== 0) {
     ctx.translate(0, -6 * p);
     ctx.rotate(isDiving * 1.15);
     ctx.translate(0, 6 * p);
+  } else if (isSliding) {
+    ctx.translate(0, -3 * p);
+    ctx.rotate(facing * -0.95);
+    ctx.translate(0, 3 * p);
   }
 
   // Walk / celebration bounce
@@ -228,15 +251,50 @@ export function drawPixelPlayer(ctx: CanvasRenderingContext2D, opts: DrawPlayerO
     ctx.fillText(String(number), 0, -8.3 * p);
   }
 
+  // FIFA-style overhead cursor triangle above head
+  if (isControlled) {
+    const triY = -24.5 * p + Math.sin(animFrame * 0.18) * 1.5;
+    ctx.fillStyle = '#facc15';
+    ctx.strokeStyle = '#111318';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(0, triY + 4.5);
+    ctx.lineTo(-4.5, triY - 2.5);
+    ctx.lineTo(4.5, triY - 2.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Subtle stamina bar under feet when below 96%
+    if (typeof stamina === 'number' && stamina < 96) {
+      const bw = 11 * p;
+      ctx.fillStyle = 'rgba(0,0,0,0.65)';
+      ctx.fillRect(-bw / 2, 4.5 * p, bw, 3);
+      ctx.fillStyle = stamina > 35 ? '#22c55e' : '#ef4444';
+      ctx.fillRect(-bw / 2 + 0.5, 4.5 * p + 0.5, ((bw - 1) * Math.max(0, stamina)) / 100, 2);
+    }
+  } else if (isNextSwitch) {
+    const triY = -23.5 * p;
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.85)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(0, triY + 3.5);
+    ctx.lineTo(-3.5, triY - 2);
+    ctx.lineTo(3.5, triY - 2);
+    ctx.closePath();
+    ctx.stroke();
+  }
+
   // Optional player name tag
   if (nameLabel) {
-    ctx.font = `bold ${Math.max(9, Math.round(3.1 * p))}px "Plus Jakarta Sans", sans-serif`;
+    ctx.font = `bold ${Math.max(9, Math.round(3.0 * p))}px "Plus Jakarta Sans", sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillStyle = 'rgba(0,0,0,0.68)';
+    ctx.fillStyle = 'rgba(0,0,0,0.72)';
     const w = ctx.measureText(nameLabel).width + 8;
-    ctx.fillRect(-w / 2, -26.5 * p, w, 12);
+    const tagY = isControlled ? -31.5 * p : -27 * p;
+    ctx.fillRect(-w / 2, tagY, w, 12);
     ctx.fillStyle = isControlled ? '#facc15' : '#f8fafc';
-    ctx.fillText(nameLabel, 0, -26.5 * p + 9.5);
+    ctx.fillText(nameLabel, 0, tagY + 9.5);
   }
 
   ctx.restore();
