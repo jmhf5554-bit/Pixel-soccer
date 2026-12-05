@@ -208,8 +208,31 @@ export const OpenWorldCity: React.FC<OpenWorldCityProps> = ({ player, kit, onEnt
       const mag = Math.hypot(vx, vy);
       const isMoving = mag > 0.1;
       if (isMoving) {
-        wState.px = Math.max(24, Math.min(W - 24, wState.px + (vx / mag) * spd));
-        wState.py = Math.max(40, Math.min(H - 20, wState.py + (vy / mag) * spd));
+        let nextX = Math.max(24, Math.min(W - 24, wState.px + (vx / mag) * spd));
+        let nextY = Math.max(40, Math.min(H - 20, wState.py + (vy / mag) * spd));
+
+        // Solid building collision (VARZEA campinho stays open grass to walk onto)
+        for (const b of BUILDINGS) {
+          if (b.id === 'VARZEA') continue;
+          const left = b.x - 10;
+          const right = b.x + b.w + 10;
+          const top = b.y + 8;
+          const bottom = b.y + b.h + 4;
+          if (nextX > left && nextX < right && nextY > top && nextY < bottom) {
+            const dL = nextX - left;
+            const dR = right - nextX;
+            const dT = nextY - top;
+            const dB = bottom - nextY;
+            const minD = Math.min(dL, dR, dT, dB);
+            if (minD === dL) nextX = left;
+            else if (minD === dR) nextX = right;
+            else if (minD === dT) nextY = top;
+            else nextY = bottom;
+          }
+        }
+
+        wState.px = nextX;
+        wState.py = nextY;
         if (Math.abs(vx) > 0.1) wState.facing = vx >= 0 ? 1 : -1;
       }
 

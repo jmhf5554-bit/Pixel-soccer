@@ -484,6 +484,11 @@ export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onEx
           ? sim.goalReplayClip[Math.min(sim.replayIndex, sim.goalReplayClip.length - 1)]
           : null;
 
+      const shakeX =
+        sim.shakeTimer > 0 ? (Math.random() - 0.5) * sim.shakeIntensity * (sim.shakeTimer / 14) : 0;
+      const shakeY =
+        sim.shakeTimer > 0 ? (Math.random() - 0.5) * sim.shakeIntensity * (sim.shakeTimer / 14) : 0;
+
       ctx.save();
       if (sim.phase === 'REPLAY' && activeFrame) {
         const zoom = 1.25;
@@ -493,7 +498,7 @@ export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onEx
         ctx.scale(zoom, zoom);
         ctx.translate(-focusX, -focusY);
       } else {
-        ctx.translate(-Math.round(sim.camX), -Math.round(sim.camY));
+        ctx.translate(-Math.round(sim.camX + shakeX), -Math.round(sim.camY + shakeY));
       }
 
       drawWorldPitch(ctx, sim);
@@ -543,8 +548,10 @@ export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onEx
           isControlled: isCtrl,
           isPassTarget: !activeFrame && ent.id === sim.passTargetId,
           isNextSwitch: !activeFrame && ent.id === sim.nextSwitchId,
-          isSliding: (simP?.slideTimer || 0) > 0,
+          isSliding: (simP?.slideTimer || 0) > 0 || (simP?.stunTimer || 0) > 0,
           stamina: simP?.stamina,
+          aimX: simP?.aimX,
+          aimY: simP?.aimY,
           nameLabel: isCareer || isCtrl ? simP?.playerData.name.split(' ')[0] : undefined,
         });
       });

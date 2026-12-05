@@ -22,6 +22,8 @@ export interface DrawPlayerOptions {
   isSliding?: boolean;
   stamina?: number;
   nameLabel?: string;
+  aimX?: number;
+  aimY?: number;
 }
 
 /**
@@ -53,6 +55,8 @@ export function drawPixelPlayer(ctx: CanvasRenderingContext2D, opts: DrawPlayerO
     isSliding = false,
     stamina,
     nameLabel,
+    aimX = facing,
+    aimY = 0,
   } = opts;
 
   const p = scale; // 1 pixel unit
@@ -77,15 +81,36 @@ export function drawPixelPlayer(ctx: CanvasRenderingContext2D, opts: DrawPlayerO
     ctx.setLineDash([]);
   }
 
-  // Controlled player indicator ring under feet
+  // Pixel Cup controlled player indicator ring + directional aim arrow under feet
   if (isControlled) {
-    ctx.fillStyle = 'rgba(250, 204, 21, 0.34)';
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.28)';
     ctx.beginPath();
-    ctx.ellipse(0, 1 * p, 8 * p, 3 * p, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 1 * p, 8.5 * p, 3.4 * p, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = '#facc15';
-    ctx.lineWidth = Math.max(1.5, p * 0.6);
+    ctx.lineWidth = Math.max(1.8, p * 0.65);
     ctx.stroke();
+
+    const aMag = Math.hypot(aimX, aimY) || 1;
+    const ux = aimX / aMag;
+    const uy = aimY / aMag;
+    const tipX = ux * 12 * p;
+    const tipY = 1 * p + uy * 5.5 * p;
+    const ang = Math.atan2(uy * 0.6, ux);
+    ctx.save();
+    ctx.translate(tipX, tipY);
+    ctx.rotate(ang);
+    ctx.fillStyle = '#facc15';
+    ctx.strokeStyle = '#111318';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(4.5, 0);
+    ctx.lineTo(-2.5, -3.5);
+    ctx.lineTo(-2.5, 3.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
   }
 
   // Ground shadow

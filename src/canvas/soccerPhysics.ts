@@ -31,10 +31,13 @@ export interface SimPlayer extends ReplayEntity {
   homeX: number;
   homeY: number;
   role: 'GK' | 'DEF' | 'MID' | 'FWD';
+  aimX: number;
+  aimY: number;
   kickTimer: number;
   diveTimer: number;
   slideTimer: number;
   skillTimer: number;
+  stunTimer: number;
   stealCooldown: number;
   stamina: number;
 }
@@ -79,9 +82,11 @@ export interface SoccerSimState {
   passesAway: number;
   savesHome: number;
   savesAway: number;
-  // Camera
+  // Camera & Arcade Screen Shake
   camX: number;
   camY: number;
+  shakeTimer: number;
+  shakeIntensity: number;
   // Ball
   ballX: number;
   ballY: number;
@@ -172,6 +177,8 @@ export function createInitialSimState(config: MatchConfig): SoccerSimState {
         vx: 0,
         vy: 0,
         facing: dir,
+        aimX: dir,
+        aimY: 0,
         role: slot.role,
         isGk: slot.role === 'GK',
         isKicking: false,
@@ -180,6 +187,7 @@ export function createInitialSimState(config: MatchConfig): SoccerSimState {
         diveTimer: 0,
         slideTimer: 0,
         skillTimer: 0,
+        stunTimer: 0,
         stealCooldown: 0,
         stamina: 100,
         number: pl.number,
@@ -231,6 +239,8 @@ export function createInitialSimState(config: MatchConfig): SoccerSimState {
     savesAway: 0,
     camX: PITCH_CX - VIEW_W / 2,
     camY: PITCH_CY - VIEW_H / 2,
+    shakeTimer: 0,
+    shakeIntensity: 0,
     ballX: PITCH_CX,
     ballY: PITCH_CY,
     ballZ: 0,
@@ -316,6 +326,7 @@ export function resetPositionsAfterGoal(sim: SoccerSimState, kickoffTeam: 'home'
   sim.ballSpin = 0;
   sim.carrierId = null;
   sim.shootCharge = 0;
+  let kickoffPlaced = false;
   sim.players.forEach((p) => {
     p.x = p.homeX;
     p.y = p.homeY;
@@ -325,8 +336,12 @@ export function resetPositionsAfterGoal(sim: SoccerSimState, kickoffTeam: 'home'
     p.isKicking = false;
     p.slideTimer = 0;
     p.skillTimer = 0;
+    p.stunTimer = 0;
     p.stealCooldown = 0;
-    if (p.team === kickoffTeam && p.role === 'FWD') {
+    p.aimX = p.team === 'home' ? 1 : -1;
+    p.aimY = 0;
+    if (!kickoffPlaced && p.team === kickoffTeam && p.role === 'FWD') {
+      kickoffPlaced = true;
       p.x = PITCH_CX + (kickoffTeam === 'home' ? -20 : 20);
       p.y = PITCH_CY;
     }
@@ -402,6 +417,7 @@ export function stepSoccerSim(
   if (sim.netRippleLeft > 0) sim.netRippleLeft -= 1;
   if (sim.netRippleRight > 0) sim.netRippleRight -= 1;
   if (sim.commentaryTimer > 0) sim.commentaryTimer -= 1;
+  if (sim.shakeTimer > 0) sim.shakeTimer -= 1;
 
   // Update particles
   sim.particles = sim.particles.filter((pt) => {
@@ -605,9 +621,15 @@ export function stepSoccerSim(
   const controlled = sim.players.find((p) => p.id === sim.controlledId) || sim.players[0];
   const hasBall = sim.carrierId === controlled.id || Math.hypot(controlled.x - sim.ballX, controlled.y - sim.ballY) < 24;
 
-  // Compute FIFA pass-target preview & next-switch indicator
-  const aimX = iMag > 0.15 ? ix : controlled.facing;
-  const aimY = iMag > 0.15 ? iy : 0;
+  // Update controlled 2D aim vector cleanly for Pixel Cup directional passes & shots
+  if (iMag > 0.15) {
+    const am = Math.hypot(ix, iy) || 1;
+    controlled.aimX = ix / am;
+    controlled.aimY = iy / am;
+  }
+  const aimX = controlled.aimX;
+  const aimY = controlled.aimY;
+
   if (sim.carrierId === controlled.id) {
     sim.passTargetId = findBestPassTarget(sim, controlled, aimX, aimY)?.id || null;
     sim.nextSwitchId = null;
@@ -619,70 +641,79 @@ export function stepSoccerSim(
         : null;
   }
 
-  // === FIFA SKILL MOVE / FINTA (E) ===
-  if (input.skillTap && controlled.skillTimer === 0 && controlled.stamina > 12) {
-    controlled.skillTimer = 14;
-    controlled.stamina = Math.max(0, controlled.stamina - 10);
-    const burstAng = iMag > 0.1 ? Math.atan2(iy, ix) : controlled.facing > 0 ? 0 : Math.PI;
-    controlled.vx = Math.cos(burstAng) * 5.8;
-    controlled.vy = Math.sin(burstAng) * 5.8;
+  // === PIXEL CUP DASH / SKILL BURST (E) ===
+  if (input.skillTap && controlled.skillTimer === 0 && controlled.stunTimer === 0 && controlled.stamina > 10) {
+    controlled.skillTimer = 15;
+    controlled.stamina = Math.max(0, controlled.stamina - 9);
+    const burstAng = iMag > 0.1 ? Math.atan2(iy, ix) : Math.atan2(aimY, aimX);
+    controlled.vx = Math.cos(burstAng) * 6.3;
+    controlled.vy = Math.sin(burstAng) * 6.3;
     spawnParticles(sim, controlled.x, controlled.y + 4, 6, '#facc15');
     if (sim.carrierId === controlled.id) {
-      setCommentary(sim, 'Finta de corpo!', cb);
+      setCommentary(sim, 'Corte rápido!', cb);
     }
   }
 
-  // === FIFA PLAYER SWITCH (Q) ===
-  if (input.switchTap && config.settings.controlMode === 'TEAM') {
+  // === PLAYER SWITCH (Q / Tab) ===
+  if (input.switchTap && config.settings.controlMode === 'TEAM' && !hasBall) {
     const next = findNearestSwitchTarget(sim, config.playerSide, controlled.id);
     if (next) {
       sim.controlledId = next.id;
     }
   }
 
-  // === FIFA SHOOT / FINESSE / SLIDE TACKLE ===
+  // === PIXEL CUP POWER SHOT / FINESSE / SLIDE TACKLE ===
   if (input.shootHeld && hasBall && sim.ballZ < 24) {
-    sim.shootCharge = Math.min(1, sim.shootCharge + 0.042);
+    sim.shootCharge = Math.min(1, sim.shootCharge + 0.056);
   } else if (!input.shootHeld && sim.shootCharge > 0) {
     if (hasBall && sim.ballZ < 28) {
       const targetGoalX = controlled.team === 'home' ? PITCH_R + 10 : PITCH_L - 10;
-      const cornerAim = iMag > 0.15 ? iy : (Math.random() - 0.5) * 0.4;
-      const aimY = PITCH_CY + cornerAim * 52;
-      const ang = Math.atan2(aimY - sim.ballY, targetGoalX - sim.ballX);
+      const cornerAim = iMag > 0.15 ? iy : aimY !== 0 ? aimY : (Math.random() - 0.5) * 0.35;
+      const shotAimY = PITCH_CY + cornerAim * 58;
+      const ang = Math.atan2(shotAimY - sim.ballY, targetGoalX - sim.ballX);
       const isVolley = sim.ballZ > 10;
       const isFinesse = input.finesse;
       const shootAttr = controlled.playerData.attributes.shooting / 100;
-      const spd = (8.8 + sim.shootCharge * 8.4) * (0.9 + shootAttr * 0.2) * (isFinesse ? 0.92 : 1);
+      const spd = (9.4 + sim.shootCharge * 8.8) * (0.9 + shootAttr * 0.2) * (isFinesse ? 0.93 : 1);
 
       sim.carrierId = null;
       controlled.stealCooldown = 14;
       sim.ballVx = Math.cos(ang) * spd;
       sim.ballVy = Math.sin(ang) * spd;
-      sim.ballVz = isVolley ? 1.8 : 2.1 + sim.shootCharge * 3.6;
-      sim.ballSpin = isFinesse ? (cornerAim >= 0 ? -0.16 : 0.16) : 0;
+      sim.ballVz = isVolley ? 1.8 : 2.0 + sim.shootCharge * 3.5;
+      sim.ballSpin = isFinesse ? (cornerAim >= 0 ? -0.17 : 0.17) : cornerAim * -0.05;
       controlled.kickTimer = 14;
       controlled.isKicking = true;
       sim.lastTouchTeam = controlled.team;
       sim.lastTouchPlayerId = controlled.id;
       if (controlled.team === 'home') sim.shotsHome += 1;
       else sim.shotsAway += 1;
+      if (sim.shootCharge > 0.55) {
+        sim.shakeTimer = 10;
+        sim.shakeIntensity = 2.5 + sim.shootCharge * 3.5;
+      }
       soundEngine.playKick(sim.shootCharge);
       spawnParticles(sim, sim.ballX, sim.ballY, 7, isFinesse ? '#38bdf8' : '#f8fafc');
       setCommentary(
         sim,
-        isVolley ? 'Voleio de primeira!' : isFinesse ? 'Chute colocado com curva!' : sim.shootCharge > 0.75 ? 'Bomba pro gol!' : 'Finalização!',
+        isVolley ? 'Voleio de primeira!' : isFinesse ? 'Chute colocado!' : sim.shootCharge > 0.75 ? 'Bomba pro gol!' : 'Chute pro gol!',
         cb
       );
     }
     sim.shootCharge = 0;
-  } else if (input.shootHeld && !hasBall && controlled.slideTimer === 0) {
-    // Slide Tackle when defending!
+  } else if (input.shootHeld && !hasBall && controlled.slideTimer === 0 && controlled.stunTimer === 0) {
+    // Arcade Slide Tackle when defending!
     controlled.slideTimer = 16;
-    const ang = Math.atan2(sim.ballY - controlled.y, sim.ballX - controlled.x);
-    controlled.vx = Math.cos(ang) * 5.6;
-    controlled.vy = Math.sin(ang) * 5.6;
+    const ang =
+      iMag > 0.15
+        ? Math.atan2(iy, ix)
+        : Math.atan2(sim.ballY - controlled.y, sim.ballX - controlled.x);
+    controlled.vx = Math.cos(ang) * 6.4;
+    controlled.vy = Math.sin(ang) * 6.4;
     controlled.facing = controlled.vx >= 0 ? 1 : -1;
-    spawnParticles(sim, controlled.x, controlled.y + 4, 8, '#dcfce7');
+    controlled.aimX = Math.cos(ang);
+    controlled.aimY = Math.sin(ang);
+    spawnParticles(sim, controlled.x, controlled.y + 4, 9, '#dcfce7');
   }
 
   // === FIFA SHORT PASS / THROUGH BALL / CROSS ===
@@ -790,28 +821,32 @@ export function stepSoccerSim(
     }
     if (p.slideTimer > 0) p.slideTimer -= 1;
     if (p.skillTimer > 0) p.skillTimer -= 1;
+    if (p.stunTimer > 0) p.stunTimer -= 1;
     if (p.stealCooldown > 0) p.stealCooldown -= 1;
 
-    const baseSpeed = 2.45 + (p.playerData.attributes.pace / 100) * 1.25;
+    const baseSpeed = 2.65 + (p.playerData.attributes.pace / 100) * 1.25;
 
     if (p.id === sim.controlledId) {
-      if (p.slideTimer > 0) {
+      if (p.stunTimer > 0) {
+        p.vx *= 0.84;
+        p.vy *= 0.84;
+      } else if (p.slideTimer > 0) {
         p.vx *= 0.92;
         p.vy *= 0.92;
       } else if (p.skillTimer > 0) {
-        p.vx *= 0.95;
-        p.vy *= 0.95;
+        p.vx *= 0.94;
+        p.vy *= 0.94;
       } else {
         const canSprint = input.sprint && p.stamina > 4 && iMag > 0.1;
-        const sprintMult = canSprint ? 1.32 : 1.0;
-        if (canSprint) p.stamina = Math.max(0, p.stamina - 0.35);
-        else p.stamina = Math.min(100, p.stamina + 0.25);
+        const sprintMult = canSprint ? 1.34 : 1.0;
+        if (canSprint) p.stamina = Math.max(0, p.stamina - 0.32);
+        else p.stamina = Math.min(100, p.stamina + 0.3);
 
-        const targetVx = ix * baseSpeed * sprintMult * 1.08;
-        const targetVy = iy * baseSpeed * sprintMult * 1.08;
-        // FIFA-like snappy inertia smoothing
-        p.vx = p.vx * 0.62 + targetVx * 0.38;
-        p.vy = p.vy * 0.62 + targetVy * 0.38;
+        const targetVx = ix * baseSpeed * sprintMult * 1.12;
+        const targetVy = iy * baseSpeed * sprintMult * 1.12;
+        // Pixel Cup snappy arcade turning & response
+        p.vx = p.vx * 0.34 + targetVx * 0.66;
+        p.vy = p.vy * 0.34 + targetVy * 0.66;
         if (Math.abs(ix) > 0.15) p.facing = ix > 0 ? 1 : -1;
       }
     } else if (p.isGk) {
@@ -871,6 +906,9 @@ export function stepSoccerSim(
         sim.lastTouchPlayerId = p.id;
         soundEngine.playKick(0.75);
       }
+    } else if (p.stunTimer > 0) {
+      p.vx *= 0.84;
+      p.vy *= 0.84;
     } else {
       // Tactical Field AI
       const dir = p.team === 'home' ? 1 : -1;
@@ -918,6 +956,8 @@ export function stepSoccerSim(
         const spd = baseSpeed * 0.92 * aiMult;
         p.vx = p.vx * 0.5 + ((dx / dist) * spd) * 0.5;
         p.vy = p.vy * 0.5 + ((dy / dist) * spd) * 0.5;
+        p.aimX = dx / dist;
+        p.aimY = dy / dist;
         if (Math.abs(p.vx) > 0.2) p.facing = p.vx > 0 ? 1 : -1;
       } else {
         p.vx *= 0.72;
@@ -974,16 +1014,77 @@ export function stepSoccerSim(
     p.y = Math.max(PITCH_T + 4, Math.min(PITCH_B - 4, p.y + p.vy));
   });
 
+  // === SOLID PLAYER-TO-PLAYER BODY COLLISIONS (NO GHOSTING!) ===
+  const BODY_RX = 21; // horizontal sprite hitbox width
+  const BODY_RY = 14; // vertical 2.5D feet footprint depth
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < sim.players.length; i++) {
+      const a = sim.players[i];
+      for (let j = i + 1; j < sim.players.length; j++) {
+        const b = sim.players[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const nx = dx / BODY_RX;
+        const ny = dy / BODY_RY;
+        const eDist = Math.hypot(nx, ny);
+        if (eDist < 1) {
+          const safeDist = eDist < 0.001 ? 0.001 : eDist;
+          const overlap = 1 - eDist;
+          const dirX = eDist < 0.001 ? 1 : nx / safeDist;
+          const dirY = eDist < 0.001 ? 0.25 : ny / safeDist;
+          const pushX = dirX * overlap * BODY_RX;
+          const pushY = dirY * overlap * BODY_RY;
+
+          // Slide tacklers and goalkeepers have higher mass priority
+          let wA = 0.5;
+          let wB = 0.5;
+          if (a.slideTimer > 0 && b.slideTimer === 0) {
+            wA = 0.2;
+            wB = 0.8;
+          } else if (b.slideTimer > 0 && a.slideTimer === 0) {
+            wA = 0.8;
+            wB = 0.2;
+          } else if (a.isGk && !b.isGk) {
+            wA = 0.25;
+            wB = 0.75;
+          } else if (b.isGk && !a.isGk) {
+            wA = 0.75;
+            wB = 0.25;
+          }
+
+          a.x = Math.max(PITCH_L - 8, Math.min(PITCH_R + 8, a.x - pushX * wA));
+          a.y = Math.max(PITCH_T + 4, Math.min(PITCH_B - 4, a.y - pushY * wA));
+          b.x = Math.max(PITCH_L - 8, Math.min(PITCH_R + 8, b.x + pushX * wB));
+          b.y = Math.max(PITCH_T + 4, Math.min(PITCH_B - 4, b.y + pushY * wB));
+
+          // Damp closing velocities along collision normal so players feel solid
+          const rvx = b.vx - a.vx;
+          const rvy = b.vy - a.vy;
+          const vn = rvx * dirX + rvy * dirY;
+          if (vn < 0) {
+            const impulse = vn * 0.55;
+            a.vx += dirX * impulse * wA;
+            a.vy += dirY * impulse * wA;
+            b.vx -= dirX * impulse * wB;
+            b.vy -= dirY * impulse * wB;
+          }
+        }
+      }
+    }
+  }
+
   // === BALL OWNERSHIP, DRIBBLE TETHER & TACKLING ===
   const activeCarrier = sim.carrierId ? sim.players.find((p) => p.id === sim.carrierId) || null : null;
 
   if (activeCarrier) {
-    // Keep ball cleanly glued to carrier's feet with subtle dribble tap
-    const tap = Math.sin(sim.tick * 0.35) * 1.5;
-    const targetBx = activeCarrier.x + activeCarrier.facing * (12 + tap);
-    const targetBy = activeCarrier.y + 3;
-    sim.ballX += (targetBx - sim.ballX) * 0.65;
-    sim.ballY += (targetBy - sim.ballY) * 0.65;
+    // Keep ball cleanly glued to carrier's feet in their movement direction
+    const tap = Math.sin(sim.tick * 0.38) * 1.4;
+    const dribbleAx = Math.abs(activeCarrier.vx) + Math.abs(activeCarrier.vy) > 0.4 ? activeCarrier.aimX : activeCarrier.facing;
+    const dribbleAy = Math.abs(activeCarrier.vx) + Math.abs(activeCarrier.vy) > 0.4 ? activeCarrier.aimY : 0;
+    const targetBx = activeCarrier.x + dribbleAx * (11 + tap);
+    const targetBy = activeCarrier.y + dribbleAy * 6 + 3;
+    sim.ballX += (targetBx - sim.ballX) * 0.72;
+    sim.ballY += (targetBy - sim.ballY) * 0.72;
     sim.ballZ = 0;
     sim.ballVx = activeCarrier.vx;
     sim.ballVy = activeCarrier.vy;
@@ -997,22 +1098,24 @@ export function stepSoccerSim(
 
     // Check if an opposing defender steals or slide-tackles!
     for (const opp of sim.players) {
-      if (opp.team === activeCarrier.team || opp.isGk || opp.stealCooldown > 0) continue;
+      if (opp.team === activeCarrier.team || opp.isGk || opp.stealCooldown > 0 || opp.stunTimer > 0) continue;
       const distToCarrier = Math.hypot(opp.x - activeCarrier.x, opp.y - activeCarrier.y);
       const distToBall = Math.hypot(opp.x - sim.ballX, opp.y - sim.ballY);
       const dist = Math.min(distToCarrier, distToBall);
 
-      if (opp.slideTimer > 0 && dist < 24) {
+      if (opp.slideTimer > 0 && dist < 26) {
         // Slide tackle!
         if (activeCarrier.skillTimer > 0) {
-          // Skill move dodged the slide!
           continue;
         }
         const tackleSuccess = Math.random() < 0.84;
         if (tackleSuccess) {
-          activeCarrier.stealCooldown = 26;
+          activeCarrier.stealCooldown = 28;
+          activeCarrier.stunTimer = 16;
           sim.carrierId = opp.id;
           opp.slideTimer = 0;
+          sim.shakeTimer = 8;
+          sim.shakeIntensity = 3;
           soundEngine.playPass();
           spawnParticles(sim, sim.ballX, sim.ballY, 8, '#ffffff');
           setCommentary(sim, 'Carrinho limpo!', cb);
@@ -1037,25 +1140,24 @@ export function stepSoccerSim(
             sim.penPhase = 'AIM';
             sim.penIsPlayerKicking = activeCarrier.team === config.playerSide;
             sim.penSingleKickReturnToPlay = true;
-            const kickerClub = activeCarrier.team === 'home' ? config.homeClub : config.awayClub;
             const gkClub = activeCarrier.team === 'home' ? config.awayClub : config.homeClub;
             sim.penScorerName = activeCarrier.playerData.name;
             sim.penScorerOvr = activeCarrier.playerData.ovr;
             sim.penGkName = gkClub.players[0].name;
             sim.penGkOvr = gkClub.players[0].ovr;
-            void kickerClub;
             cb?.onPhaseChange?.('PENALTY_MODE');
             cb?.onPenaltyUpdate?.(sim);
             return;
           }
         }
-      } else if (dist < 15 && activeCarrier.skillTimer === 0) {
-        // Standing tackle duel
+      } else if ((distToBall < 15 || distToCarrier < 23.5) && activeCarrier.skillTimer === 0) {
+        // Standing / shoulder-to-shoulder physical tackle duel
         const defStat = opp.playerData.attributes.defending;
         const driStat = activeCarrier.playerData.attributes.dribbling;
-        const stealProb = 0.08 + Math.max(0, (defStat - driStat) * 0.0025);
+        const stealProb = 0.085 + Math.max(0, (defStat - driStat) * 0.0025);
         if (Math.random() < stealProb) {
           activeCarrier.stealCooldown = 26;
+          activeCarrier.stunTimer = 8;
           sim.carrierId = opp.id;
           soundEngine.playPass();
           if (opp.team === config.playerSide && config.settings.controlMode === 'TEAM') {
@@ -1066,20 +1168,51 @@ export function stepSoccerSim(
       }
     }
   } else {
-    // Free ball: check if any field player collects it
-    if (sim.ballZ < 16) {
+    // Free ball: check solid body deflection or clean trap/interception!
+    if (sim.ballZ < 22) {
+      const ballSpd = Math.hypot(sim.ballVx, sim.ballVy);
       for (const p of sim.players) {
-        if (p.isGk || p.stealCooldown > 0) continue;
+        if (p.isGk || p.stunTimer > 0) continue;
         const d = Math.hypot(p.x - sim.ballX, p.y - sim.ballY);
-        if (d < 17) {
-          sim.carrierId = p.id;
-          sim.ballSpin = 0;
-          sim.lastTouchTeam = p.team;
-          sim.lastTouchPlayerId = p.id;
-          if (p.team === config.playerSide && config.settings.controlMode === 'TEAM') {
-            sim.controlledId = p.id;
+        if (d < 15) {
+          if (p.stealCooldown > 0) {
+            // Even on cooldown, fast loose balls physically bounce off player's body instead of phasing through
+            if (ballSpd > 5.5 && p.id !== sim.lastTouchPlayerId) {
+              const ang = Math.atan2(sim.ballY - p.y, sim.ballX - p.x);
+              sim.ballVx = Math.cos(ang) * ballSpd * 0.55;
+              sim.ballVy = Math.sin(ang) * ballSpd * 0.55;
+              sim.ballSpin = 0;
+              soundEngine.playPass();
+            }
+            continue;
           }
-          break;
+
+          // High-speed opposing shot hitting defender's body blocks/deflects realistically!
+          if (ballSpd > 10.5 && p.team !== sim.lastTouchTeam && Math.random() < 0.65) {
+            const ang = Math.atan2(sim.ballY - p.y, sim.ballX - p.x) + (Math.random() - 0.5) * 0.4;
+            sim.ballVx = Math.cos(ang) * ballSpd * 0.5;
+            sim.ballVy = Math.sin(ang) * ballSpd * 0.5;
+            sim.ballVz = Math.max(sim.ballVz, 1.8);
+            sim.ballSpin = 0;
+            p.stealCooldown = 10;
+            sim.lastTouchTeam = p.team;
+            sim.lastTouchPlayerId = p.id;
+            soundEngine.playKick(0.45);
+            spawnParticles(sim, sim.ballX, sim.ballY, 5, '#e2e8f0');
+            setCommentary(sim, 'Bloqueio da zaga!', cb);
+            break;
+          }
+
+          if (sim.ballZ < 17) {
+            sim.carrierId = p.id;
+            sim.ballSpin = 0;
+            sim.lastTouchTeam = p.team;
+            sim.lastTouchPlayerId = p.id;
+            if (p.team === config.playerSide && config.settings.controlMode === 'TEAM') {
+              sim.controlledId = p.id;
+            }
+            break;
+          }
         }
       }
     }
@@ -1097,8 +1230,8 @@ export function stepSoccerSim(
     sim.ballX += sim.ballVx;
     sim.ballY += sim.ballVy;
     sim.ballZ += sim.ballVz;
-    sim.ballVx *= 0.972;
-    sim.ballVy *= 0.972;
+    sim.ballVx *= 0.974;
+    sim.ballVy *= 0.974;
     sim.ballSpin *= 0.97;
 
     if (sim.ballZ > 0 || sim.ballVz !== 0) {
@@ -1133,11 +1266,15 @@ export function stepSoccerSim(
     if (onGoalPostY && sim.ballZ < 36) {
       sim.ballX = PITCH_L + 5;
       sim.ballVx = Math.abs(sim.ballVx) * 0.75;
+      sim.shakeTimer = 12;
+      sim.shakeIntensity = 5;
       soundEngine.playPostClang();
       setCommentary(sim, 'NA TRAVE!', cb);
     } else if (inGoalMouthY && sim.ballZ < 36) {
       sim.awayGoals += 1;
       sim.netRippleLeft = 28;
+      sim.shakeTimer = 18;
+      sim.shakeIntensity = 6;
       const scorer =
         sim.players.find((pl) => pl.id === sim.lastTouchPlayerId && pl.team === 'away') ||
         sim.players.find((pl) => pl.team === 'away' && pl.role === 'FWD')!;
@@ -1162,11 +1299,15 @@ export function stepSoccerSim(
     if (onGoalPostY && sim.ballZ < 36) {
       sim.ballX = PITCH_R - 5;
       sim.ballVx = -Math.abs(sim.ballVx) * 0.75;
+      sim.shakeTimer = 12;
+      sim.shakeIntensity = 5;
       soundEngine.playPostClang();
       setCommentary(sim, 'NA TRAVE!', cb);
     } else if (inGoalMouthY && sim.ballZ < 36) {
       sim.homeGoals += 1;
       sim.netRippleRight = 28;
+      sim.shakeTimer = 18;
+      sim.shakeIntensity = 6;
       const scorer =
         sim.players.find((pl) => pl.id === sim.lastTouchPlayerId && pl.team === 'home') ||
         sim.players.find((pl) => pl.team === 'home' && pl.role === 'FWD')!;
