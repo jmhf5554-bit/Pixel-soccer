@@ -1,0 +1,6 @@
+{
+  "name": "Pixel Soccer 27",
+  "description": "Futebol em Pixel Art com Modo Carreira (Peneira, Base, Contratos e Mundo Aberto), Modo Treinador, Torneios Mundiais, Replays e Treino Livre.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
