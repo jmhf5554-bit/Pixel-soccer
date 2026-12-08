@@ -27,11 +27,24 @@ export interface DrawPlayerOptions {
 }
 
 /**
- * Draws a crisp blocky chibi pixel-art soccer player matching Pixel Soccer 27 style:
- * - Black pixel outline around head, body, arms, legs
- * - Big square head (10x9 grid) with skin shading, eyebrows, 2-px eyes, varied hair
- * - Jersey with pattern (solid, stripes, hoops, sash, half) & optional back number
- * - Oval grass shadow beneath feet
+ * Shifts a hex color brightness by `amt` (-255..255) for crisp pixel-art shading & highlights.
+ */
+function shadeHex(hex: string, amt: number): string {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return hex;
+  const num = parseInt(clean, 16);
+  const r = Math.max(0, Math.min(255, ((num >> 16) & 0xff) + amt));
+  const g = Math.max(0, Math.min(255, ((num >> 8) & 0xff) + amt));
+  const b = Math.max(0, Math.min(255, (num & 0xff) + amt));
+  return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
+}
+
+/**
+ * Draws a detailed blocky chibi pixel-art soccer player:
+ * - Sculpted chamfered outlines with ears, directional pupils, expressive mouth & hair bounce
+ * - Cylindrical 2.5D jersey shading, V-neck collar, chest crest & articulated short sleeves
+ * - Distinct shorts hem -> bare thigh/knee skin -> striped sock cuffs -> sculpted studded cleats
+ * - Dedicated poses for running, kicking, horizontal slide tackling, GK diving & celebrating
  */
 export function drawPixelPlayer(ctx: CanvasRenderingContext2D, opts: DrawPlayerOptions) {
   const {
@@ -48,6 +61,7 @@ export function drawPixelPlayer(ctx: CanvasRenderingContext2D, opts: DrawPlayerO
     isKicking = false,
     isDiving = 0,
     isCelebrating = false,
+    hasBall = false,
     number = 10,
     isControlled = false,
     isPassTarget = false,
@@ -60,7 +74,7 @@ export function drawPixelPlayer(ctx: CanvasRenderingContext2D, opts: DrawPlayerO
   } = opts;
 
   const p = scale; // 1 pixel unit
-  const outline = '#111318';
+  const outline = '#0b0e14';
 
   const px = (gx: number, gy: number, gw: number, gh: number, color: string) => {
     ctx.fillStyle = color;
@@ -72,20 +86,20 @@ export function drawPixelPlayer(ctx: CanvasRenderingContext2D, opts: DrawPlayerO
 
   // Pass target highlight ring under teammate
   if (isPassTarget) {
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.9)';
-    ctx.lineWidth = Math.max(1.5, p * 0.5);
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.95)';
+    ctx.lineWidth = Math.max(1.5, p * 0.55);
     ctx.setLineDash([4, 3]);
     ctx.beginPath();
-    ctx.ellipse(0, 1 * p, 8 * p, 3 * p, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 1 * p, 8.2 * p, 3.1 * p, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
   }
 
-  // Pixel Cup controlled player indicator ring + directional aim arrow under feet
+  // Controlled player indicator ring + directional aim arrow under feet
   if (isControlled) {
-    ctx.fillStyle = 'rgba(250, 204, 21, 0.28)';
+    ctx.fillStyle = hasBall ? 'rgba(250, 204, 21, 0.34)' : 'rgba(250, 204, 21, 0.22)';
     ctx.beginPath();
-    ctx.ellipse(0, 1 * p, 8.5 * p, 3.4 * p, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 1 * p, 8.8 * p, 3.5 * p, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = '#facc15';
     ctx.lineWidth = Math.max(1.8, p * 0.65);
@@ -94,8 +108,8 @@ export function drawPixelPlayer(ctx: CanvasRenderingContext2D, opts: DrawPlayerO
     const aMag = Math.hypot(aimX, aimY) || 1;
     const ux = aimX / aMag;
     const uy = aimY / aMag;
-    const tipX = ux * 12 * p;
-    const tipY = 1 * p + uy * 5.5 * p;
+    const tipX = ux * 12.2 * p;
+    const tipY = 1 * p + uy * 5.6 * p;
     const ang = Math.atan2(uy * 0.6, ux);
     ctx.save();
     ctx.translate(tipX, tipY);
@@ -104,40 +118,66 @@ export function drawPixelPlayer(ctx: CanvasRenderingContext2D, opts: DrawPlayerO
     ctx.strokeStyle = '#111318';
     ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.moveTo(4.5, 0);
-    ctx.lineTo(-2.5, -3.5);
-    ctx.lineTo(-2.5, 3.5);
+    ctx.moveTo(4.8, 0);
+    ctx.lineTo(-2.5, -3.6);
+    ctx.lineTo(-2.5, 3.6);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
     ctx.restore();
   }
 
-  // Ground shadow
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+  // Ground shadow (stretches horizontally during dives or slides)
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
   ctx.beginPath();
-  ctx.ellipse(0, 1 * p, 6 * p, 2.1 * p, 0, 0, Math.PI * 2);
+  if (isDiving !== 0) {
+    ctx.ellipse(isDiving * 4 * p, 1.5 * p, 10 * p, 2.5 * p, 0, 0, Math.PI * 2);
+  } else if (isSliding) {
+    ctx.ellipse(facing * 2 * p, 1.5 * p, 9.5 * p, 2.5 * p, 0, 0, Math.PI * 2);
+  } else {
+    ctx.ellipse(0, 1 * p, 6.4 * p, 2.2 * p, 0, 0, Math.PI * 2);
+  }
   ctx.fill();
 
-  // Diving rotation for goalkeeper or slide tackle tilt
+  const primary = isGk ? kit.gkColor : kit.primary;
+  const primaryHi = shadeHex(primary, 24);
+  const primarySh = shadeHex(primary, -30);
+  const secondary = isGk ? '#1e293b' : kit.secondary;
+  const shortsCol = isGk ? '#0f172a' : kit.shorts;
+  const shortsSh = shadeHex(shortsCol, -24);
+  const socksCol = isGk ? kit.gkColor : kit.socks;
+  const socksSh = shadeHex(socksCol, -24);
+  const skin = appearance.skinTone;
+  const skinHi = shadeHex(skin, 18);
+  const skinSh = shadeHex(skin, -28);
+  const skinDeep = shadeHex(skin, -46);
+  const boot = appearance.bootColor;
+  const bootHi = shadeHex(boot, 32);
+  const bootSh = shadeHex(boot, -26);
+
+  // Dynamic pose transforms
   if (isDiving !== 0) {
-    ctx.translate(0, -6 * p);
-    ctx.rotate(isDiving * 1.15);
-    ctx.translate(0, 6 * p);
+    ctx.translate(isDiving * 3.5 * p, -7.2 * p);
+    ctx.rotate(isDiving * 1.18);
+    ctx.translate(0, 7.2 * p);
   } else if (isSliding) {
-    ctx.translate(0, -3 * p);
-    ctx.rotate(facing * -0.95);
-    ctx.translate(0, 3 * p);
+    // Low horizontal turf slide pose
+    ctx.translate(facing * -2 * p, 0.8 * p);
+  } else {
+    // Walk / celebration bounce & subtle sprint forward lean
+    const bob = isMoving
+      ? Math.abs(Math.sin(animFrame * 0.32)) * -1.55
+      : isCelebrating
+      ? Math.abs(Math.sin(animFrame * 0.38)) * -3.8
+      : Math.sin(animFrame * 0.08) * 0.25;
+    ctx.translate(0, bob * p);
+
+    if (isMoving && !isKicking) {
+      ctx.rotate(facing * 0.07);
+    } else if (isKicking) {
+      ctx.rotate(facing * -0.08);
+    }
   }
-
-  // Walk / celebration bounce
-  const bob = isMoving
-    ? Math.abs(Math.sin(animFrame * 0.28)) * -1.4
-    : isCelebrating
-    ? Math.abs(Math.sin(animFrame * 0.35)) * -3.2
-    : Math.sin(animFrame * 0.08) * 0.3;
-
-  ctx.translate(0, bob * p);
 
   // Flip horizontally if facing left when running sideways, except keep text crisp
   const flip = facing < 0 && view === 'front' ? -1 : 1;
@@ -145,140 +185,293 @@ export function drawPixelPlayer(ctx: CanvasRenderingContext2D, opts: DrawPlayerO
   ctx.save();
   ctx.scale(flip, 1);
 
-  const primary = isGk ? kit.gkColor : kit.primary;
-  const secondary = isGk ? '#111827' : kit.secondary;
-  const shortsCol = isGk ? '#111827' : kit.shorts;
-  const socksCol = isGk ? kit.gkColor : kit.socks;
-  const skin = appearance.skinTone;
-  const boot = appearance.bootColor;
+  const cycle = animFrame * 0.36;
+  const stride = isMoving ? Math.sin(cycle) : 0;
+  const strideX = isMoving ? Math.cos(cycle) * 1.2 : 0;
+  const gloveCol = '#f8fafc';
+  const gloveTrim = kit.accent;
 
-  // === LEGS & BOOTS (y: -4 to 0) ===
-  const stride = isMoving ? Math.sin(animFrame * 0.35) * 1.8 : 0;
-  const kickOffset = isKicking ? 2.5 : 0;
+  if (isSliding) {
+    // === DEDICATED HORIZONTAL SLIDE TACKLE POSE ===
+    // Extended front tackling leg with studs showing
+    px(1.5, -3.2, 8.8, 3.0, outline);
+    px(2.0, -2.7, 2.2, 1.9, shortsCol);
+    px(4.2, -2.7, 1.0, 1.9, skin);
+    px(5.2, -2.7, 0.8, 1.9, kit.accent);
+    px(6.0, -2.7, 2.0, 1.9, socksCol);
+    px(8.0, -2.8, 2.1, 2.2, bootHi);
+    px(9.8, -2.6, 0.5, 1.9, '#f1f5f9'); // studs facing tackle direction
 
-  // Left leg
-  const ly = -4 + (stride > 0 ? -0.8 : 0);
-  px(-4, ly, 3, 4, outline);
-  px(-3.2, ly + 0.3, 1.6, 1.3, shortsCol);
-  px(-3.2, ly + 1.6, 1.6, 1.1, socksCol);
-  px(-3.4, ly + 2.6, 2.2, 1.1, boot);
+    // Tucked trailing leg
+    px(-5.2, -3.2, 4.2, 3.1, outline);
+    px(-4.5, -2.6, 2.0, 1.8, shortsSh);
+    px(-2.5, -2.5, 1.2, 1.7, bootSh);
 
-  // Right leg (kicks forward)
-  const ry = -4 + (stride < 0 ? -0.8 : 0) - (isKicking ? 1.0 : 0);
-  px(1 + kickOffset * 0.4, ry, 3, 4, outline);
-  px(1.6 + kickOffset * 0.4, ry + 0.3, 1.6, 1.3, shortsCol);
-  px(1.6 + kickOffset * 0.4, ry + 1.6, 1.6, 1.1, socksCol);
-  px(1.4 + kickOffset * 0.4, ry + 2.6, 2.3, 1.1, boot);
+    // Reclined torso + bracing arm
+    ctx.save();
+    ctx.translate(-1.5 * p, -4.5 * p);
+    ctx.rotate(-0.62);
 
-  // === SHORTS (y: -6 to -3.5) ===
-  px(-4.5, -6, 9, 2.6, outline);
-  px(-3.8, -5.4, 7.6, 1.6, shortsCol);
+    // Back bracing arm
+    px(-6.8, -6.5, 2.6, 4.3, outline);
+    px(-6.2, -5.9, 1.5, 1.8, primarySh);
+    px(-6.2, -4.1, 1.5, 1.3, skinSh);
+    px(-6.3, -2.9, 1.6, 0.9, isGk ? gloveCol : skin);
 
-  // === TORSO / JERSEY (y: -11.5 to -5.5) ===
-  px(-5, -11.5, 10, 6.2, outline);
-  px(-4.2, -10.8, 8.4, 5, primary);
-
-  // Jersey pattern
-  if (kit.pattern === 'stripes' && !isGk) {
-    px(-2.4, -10.8, 1.6, 5, secondary);
-    px(0.8, -10.8, 1.6, 5, secondary);
-  } else if (kit.pattern === 'hoops' && !isGk) {
-    px(-4.2, -9.4, 8.4, 1.4, secondary);
-    px(-4.2, -7.2, 8.4, 1.2, secondary);
-  } else if (kit.pattern === 'half' && !isGk) {
-    px(0, -10.8, 4.2, 5, secondary);
-  } else if (kit.pattern === 'sash' && !isGk) {
-    px(-3.5, -10.8, 2.2, 1.8, secondary);
-    px(-1.5, -9.2, 2.2, 1.8, secondary);
-    px(0.5, -7.6, 2.2, 1.8, secondary);
-  }
-
-  // Collar trim
-  px(-1.6, -11.0, 3.2, 0.9, kit.accent);
-
-  // Arms
-  const armWave = isCelebrating ? -3.5 : isMoving ? Math.sin(animFrame * 0.35) * 1.1 : 0;
-  // Left arm
-  px(-7.2, -11.2 + armWave, 2.6, 4.2, outline);
-  px(-6.6, -10.6 + armWave, 1.6, 2.0, primary);
-  px(-6.6, -8.6 + armWave, 1.6, 1.2, skin);
-
-  // Right arm
-  px(4.6, -11.2 - armWave * (isCelebrating ? -1 : 1), 2.6, 4.2, outline);
-  px(5.0, -10.6 - armWave * (isCelebrating ? -1 : 1), 1.6, 2.0, primary);
-  px(5.0, -8.6 - armWave * (isCelebrating ? -1 : 1), 1.6, 1.2, skin);
-
-  // === HEAD (y: -20.5 to -11.2) ===
-  // Square blocky chibi head with thick black outline
-  px(-5.5, -20.5, 11, 9.5, outline);
-  px(-4.7, -19.7, 9.4, 8.0, skin);
-
-  // Hair styles
-  const hc = appearance.hairColor;
-  if (appearance.hairStyle !== 'bald') {
-    // Top crown outline & hair
-    px(-5.5, -21.6, 11, 2.8, outline);
-    px(-4.7, -20.9, 9.4, 2.4, hc);
-
-    if (appearance.hairStyle === 'fade') {
-      px(-4.7, -19.0, 1.2, 2.0, hc);
-      px(3.5, -19.0, 1.2, 2.0, hc);
-    } else if (appearance.hairStyle === 'mohawk') {
-      px(-2.2, -23.0, 4.4, 2.4, outline);
-      px(-1.4, -22.3, 2.8, 2.0, hc);
-    } else if (appearance.hairStyle === 'afro') {
-      px(-6.4, -22.5, 12.8, 4.5, outline);
-      px(-5.6, -21.7, 11.2, 3.6, hc);
-    } else if (appearance.hairStyle === 'curly' || appearance.hairStyle === 'spiky') {
-      px(-5.2, -22.2, 2.4, 1.6, hc);
-      px(-1.2, -22.6, 2.8, 2.0, hc);
-      px(2.4, -22.1, 2.5, 1.5, hc);
-    } else if (appearance.hairStyle === 'long') {
-      px(-5.5, -19.5, 1.4, 6.2, outline);
-      px(-4.8, -19.0, 1.2, 5.2, hc);
-      px(4.1, -19.5, 1.4, 6.2, outline);
-      px(3.6, -19.0, 1.2, 5.2, hc);
+    // Shorts & Jersey
+    px(-4.6, -2.2, 9.0, 2.7, outline);
+    px(-3.9, -1.6, 7.6, 1.6, shortsCol);
+    px(-5.1, -7.8, 10.2, 6.1, outline);
+    px(-4.4, -7.2, 8.8, 4.9, primary);
+    px(-4.4, -7.2, 8.8, 0.9, primaryHi);
+    if (kit.pattern === 'stripes' && !isGk) {
+      px(-2.6, -7.2, 1.6, 4.9, secondary);
+      px(1.0, -7.2, 1.6, 4.9, secondary);
+    } else if (kit.pattern === 'hoops' && !isGk) {
+      px(-4.4, -5.6, 8.8, 1.3, secondary);
+    } else if (kit.pattern === 'half' && !isGk) {
+      px(0, -7.2, 4.4, 4.9, secondary);
     }
-  }
+    px(-2.0, -7.3, 4.0, 1.0, kit.accent);
 
-  if (view === 'front') {
-    // Eyebrows
-    px(-3.4, -17.3, 2.1, 0.7, '#271a12');
-    px(1.3, -17.3, 2.1, 0.7, '#271a12');
+    // Front arm swung for balance
+    px(4.7, -7.4, 2.6, 4.1, outline);
+    px(5.1, -6.8, 1.6, 1.8, primary);
+    px(5.1, -5.0, 1.6, 1.5, isGk ? gloveCol : skinHi);
 
-    // Eyes (white sclera + dark pupil)
-    px(-3.2, -16.3, 1.8, 2.1, '#ffffff');
-    px(-2.5, -16.1, 1.0, 1.7, '#111827');
-
-    px(1.4, -16.3, 1.8, 2.1, '#ffffff');
-    px(2.1, -16.1, 1.0, 1.7, '#111827');
-
-    // Subtle cheek / beard
-    if (appearance.beard) {
-      px(-4.5, -13.3, 9.0, 1.6, 'rgba(30,20,15,0.45)');
-      px(-1.8, -12.6, 3.6, 0.9, 'rgba(20,12,8,0.6)');
-    }
-  } else {
-    // Back of head covered in hair
+    // Head (with determined grit face)
+    px(-4.9, -17.0, 9.8, 9.5, outline);
+    px(-5.8, -16.1, 11.6, 7.7, outline);
+    px(-4.9, -16.1, 9.8, 7.9, skin);
+    px(-4.4, -16.1, 8.8, 1.1, skinHi);
+    px(-4.9, -9.1, 9.8, 0.9, skinSh);
     if (appearance.hairStyle !== 'bald') {
-      px(-4.7, -19.7, 9.4, 5.8, hc);
+      px(-4.9, -17.9, 9.8, 2.7, outline);
+      px(-4.8, -17.2, 9.6, 2.1, appearance.hairColor);
+      px(-3.5, -17.2, 6.2, 0.8, shadeHex(appearance.hairColor, 24));
+    }
+    px(-3.4, -13.6, 2.2, 0.7, '#231710');
+    px(1.2, -13.6, 2.2, 0.7, '#231710');
+    px(-3.3, -12.6, 2.0, 2.0, '#ffffff');
+    px(-2.3, -12.4, 1.0, 1.6, '#0f172a');
+    px(1.3, -12.6, 2.0, 2.0, '#ffffff');
+    px(2.3, -12.4, 1.0, 1.6, '#0f172a');
+    px(-1.0, -9.9, 2.2, 0.8, skinDeep); // grit mouth
+
+    ctx.restore();
+  } else {
+    // === LEGS, BARE KNEE SKIN, SOCK CUFFS & STUDDED BOOTS (y: -4.8 to 0.5) ===
+    const leftLift = isDiving !== 0 ? -1.1 : stride > 0 ? -stride * 1.15 : 0;
+    const rightLift =
+      isDiving !== 0 ? -0.4 : isKicking ? -1.45 : stride < 0 ? stride * 1.15 : 0;
+    const kickForward = isKicking ? 2.6 : 0;
+
+    // Left leg (trailing / support)
+    const ly = -4.5 + leftLift;
+    const lx = -4.2 - strideX;
+    px(lx, ly, 3.3, 4.6, outline);
+    px(lx + 0.6, ly + 0.3, 2.1, 1.0, shortsSh); // shorts hem
+    px(lx + 0.6, ly + 1.3, 2.1, 0.7, skinSh); // bare knee/thigh skin
+    px(lx + 0.6, ly + 2.0, 2.1, 0.45, kit.accent); // sock cuff stripe
+    px(lx + 0.6, ly + 2.45, 2.1, 0.85, socksSh); // sock
+    px(lx + 0.4, ly + 3.2, 2.6, 1.05, bootSh); // boot body
+    px(lx + 1.8, ly + 3.3, 1.0, 0.5, bootHi); // toe highlight
+    px(lx + 0.5, ly + 4.1, 2.3, 0.35, '#e2e8f0'); // cleat studs
+
+    // Right leg (extends forward on kick)
+    const ry = -4.5 + rightLift;
+    const rx = 1.0 + strideX + kickForward;
+    px(rx, ry, 3.4, 4.6, outline);
+    px(rx + 0.6, ry + 0.3, 2.1, 1.0, shortsCol); // shorts hem
+    px(rx + 0.6, ry + 1.3, 2.1, 0.7, skin); // bare knee/thigh skin
+    px(rx + 0.6, ry + 2.0, 2.1, 0.45, kit.accent); // sock cuff stripe
+    px(rx + 0.6, ry + 2.45, 2.1, 0.85, socksCol); // sock
+    px(rx + 0.4, ry + 3.2, 2.8, 1.05, boot); // boot body
+    px(rx + 1.9, ry + 3.3, 1.1, 0.5, bootHi); // toe highlight
+    px(rx + 0.5, ry + 4.1, 2.4, 0.35, '#e2e8f0'); // cleat studs
+
+    // === SHORTS (y: -6.6 to -3.8) ===
+    px(-4.7, -6.5, 9.4, 2.8, outline);
+    px(-4.0, -5.9, 8.0, 1.7, shortsCol);
+    px(-4.0, -5.9, 8.0, 0.45, shortsSh); // waistband shadow
+    px(-0.4, -5.1, 0.8, 1.0, outline); // leg seam
+
+    // === TORSO / JERSEY (y: -12.2 to -5.9) ===
+    px(-5.3, -12.2, 10.6, 6.5, outline);
+    px(-4.5, -11.5, 9.0, 5.2, primary);
+    // Cylindrical 2.5D side & shoulder shading
+    px(-4.5, -11.5, 9.0, 0.9, primaryHi);
+    px(-4.5, -11.5, 1.0, 5.2, primarySh);
+    px(3.5, -11.5, 1.0, 5.2, primaryHi);
+    px(-4.5, -7.2, 9.0, 0.9, primarySh);
+
+    // Jersey pattern
+    if (kit.pattern === 'stripes' && !isGk) {
+      px(-2.7, -11.5, 1.6, 5.2, secondary);
+      px(1.1, -11.5, 1.6, 5.2, secondary);
+    } else if (kit.pattern === 'hoops' && !isGk) {
+      px(-4.5, -10.0, 9.0, 1.35, secondary);
+      px(-4.5, -7.8, 9.0, 1.2, secondary);
+    } else if (kit.pattern === 'half' && !isGk) {
+      px(0, -11.5, 4.5, 5.2, secondary);
+    } else if (kit.pattern === 'sash' && !isGk) {
+      px(-3.9, -11.5, 2.3, 1.8, secondary);
+      px(-1.7, -9.8, 2.3, 1.8, secondary);
+      px(0.5, -8.1, 2.3, 1.8, secondary);
+    }
+
+    // V-neck collar trim & tiny chest crest badge
+    px(-2.2, -11.7, 4.4, 1.2, kit.accent);
+    px(-1.2, -11.7, 2.4, 0.8, skinSh); // neck shadow
+    px(-0.6, -10.9, 1.2, 0.5, kit.accent); // V-neck point
+    if (view === 'front' && !isGk) {
+      px(1.5, -10.2, 1.6, 1.6, kit.accent);
+      px(1.85, -9.85, 0.9, 0.9, kit.secondary);
+    }
+
+    // === ARTICULATED ARMS, SLEEVES & HANDS / GK GLOVES ===
+    const diveArmRaise = isDiving !== 0 ? -4.8 : 0;
+    const armSwing = isCelebrating ? -4.2 : isMoving ? stride * 1.55 : 0;
+
+    // Left arm (opposite to left leg -> swings opposite!)
+    const lArmY = -11.6 + armSwing + diveArmRaise;
+    const lArmX = -7.5 - (isDiving !== 0 ? 0.6 : stride * 0.4);
+    px(lArmX, lArmY, 2.7, 4.6, outline);
+    px(lArmX + 0.5, lArmY + 0.5, 1.7, 2.1, primarySh); // sleeve
+    px(lArmX + 0.5, lArmY + 2.5, 1.7, 0.45, kit.accent); // sleeve cuff
+    px(lArmX + 0.5, lArmY + 2.95, 1.7, 0.6, skinSh); // forearm
+    px(lArmX + 0.4, lArmY + 3.45, 2.0, 1.05, isGk ? gloveCol : skin);
+    if (isGk) px(lArmX + 0.5, lArmY + 3.15, 1.7, 0.4, gloveTrim);
+
+    // Right arm (opposite to left arm during run; both raised on celebrate or dive)
+    const rArmY = -11.6 + (isCelebrating || isDiving !== 0 ? armSwing + diveArmRaise : -armSwing);
+    const rArmX = 4.8 + (isDiving !== 0 ? 0.6 : stride * 0.4);
+    px(rArmX, rArmY, 2.7, 4.6, outline);
+    px(rArmX + 0.5, rArmY + 0.5, 1.7, 2.1, primary); // sleeve
+    px(rArmX + 0.5, rArmY + 2.5, 1.7, 0.45, kit.accent); // sleeve cuff
+    px(rArmX + 0.5, rArmY + 2.95, 1.7, 0.6, skin); // forearm
+    px(rArmX + 0.4, rArmY + 3.45, 2.0, 1.05, isGk ? gloveCol : skinHi);
+    if (isGk) px(rArmX + 0.5, rArmY + 3.15, 1.7, 0.4, gloveTrim);
+
+    // === HEAD (y: -21.4 to -11.8) WITH EARS & CHAMFERED SILHOUETTE ===
+    // Ears peeking out at temples
+    px(-6.3, -16.8, 1.4, 2.6, outline);
+    px(-5.7, -16.3, 1.0, 1.7, skinSh);
+    px(4.9, -16.8, 1.4, 2.6, outline);
+    px(4.7, -16.3, 1.0, 1.7, skin);
+
+    // Sculpted chamfered head
+    px(-4.9, -21.5, 9.8, 9.8, outline);
+    px(-5.8, -20.6, 11.6, 8.0, outline);
+    px(-4.9, -20.6, 9.8, 8.1, skin);
+    px(-4.4, -20.6, 8.8, 1.2, skinHi); // forehead highlight
+    px(-4.9, -13.4, 9.8, 0.9, skinSh); // chin shadow
+
+    // Hair styles with subtle sprint/jump bounce + temple sideburns
+    const hc = appearance.hairColor;
+    const hcHi = shadeHex(hc, 24);
+    const hcSh = shadeHex(hc, -24);
+    const hairBounce = isCelebrating || isMoving ? Math.sin(animFrame * 0.36) * 0.28 : 0;
+
+    if (appearance.hairStyle !== 'bald') {
+      px(-4.9, -22.4 + hairBounce, 9.8, 2.8, outline);
+      px(-5.7, -21.6 + hairBounce, 11.4, 2.1, outline);
+      px(-4.8, -21.7 + hairBounce, 9.6, 2.2, hc);
+      px(-3.6, -21.7 + hairBounce, 6.4, 0.8, hcHi); // crown shine
+      // Subtle sideburn pixels
+      px(-5.0, -19.8, 1.0, 2.0, hcSh);
+      px(4.0, -19.8, 1.0, 2.0, hcSh);
+
+      if (appearance.hairStyle === 'fade') {
+        px(-4.9, -19.7, 1.3, 2.3, hcSh);
+        px(3.6, -19.7, 1.3, 2.3, hcSh);
+      } else if (appearance.hairStyle === 'mohawk') {
+        px(-2.2, -23.8 + hairBounce, 4.4, 2.5, outline);
+        px(-1.4, -23.1 + hairBounce, 2.8, 2.0, hc);
+        px(-0.8, -23.1 + hairBounce, 1.6, 0.8, hcHi);
+      } else if (appearance.hairStyle === 'afro') {
+        px(-6.5, -23.3 + hairBounce, 13.0, 4.8, outline);
+        px(-5.7, -22.5 + hairBounce, 11.4, 3.8, hc);
+        px(-4.2, -22.5 + hairBounce, 7.6, 1.1, hcHi);
+      } else if (appearance.hairStyle === 'curly' || appearance.hairStyle === 'spiky') {
+        px(-5.3, -22.9 + hairBounce, 2.5, 1.7, hcSh);
+        px(-1.4, -23.4 + hairBounce, 3.0, 2.2, hcHi);
+        px(2.4, -22.8 + hairBounce, 2.6, 1.6, hc);
+      } else if (appearance.hairStyle === 'long') {
+        px(-5.8, -20.2 + hairBounce, 1.5, 6.4, outline);
+        px(-5.0, -19.7 + hairBounce, 1.3, 5.4, hcSh);
+        px(4.3, -20.2 + hairBounce, 1.5, 6.4, outline);
+        px(3.7, -19.7 + hairBounce, 1.3, 5.4, hcSh);
+      }
+    }
+
+    if (view === 'front') {
+      // Expressive eyebrows
+      px(-3.6, -18.2, 2.3, 0.8, '#231710');
+      px(1.3, -18.2, 2.3, 0.8, '#231710');
+
+      // Directional eye pupil shift following aim vector
+      const localAimX = aimX * flip;
+      const eyeShiftX = Math.max(-0.4, Math.min(0.45, localAimX * 0.45));
+      const eyeShiftY = Math.max(-0.25, Math.min(0.25, aimY * 0.25));
+
+      // Eyes: white sclera + dark pupil + 1px white highlight catchlight!
+      px(-3.5, -17.1, 2.1, 2.2, '#ffffff');
+      px(-2.9 + eyeShiftX, -16.9 + eyeShiftY, 1.15, 1.75, '#0f172a');
+      px(-2.9 + eyeShiftX, -16.9 + eyeShiftY, 0.5, 0.55, '#ffffff');
+
+      px(1.4, -17.1, 2.1, 2.2, '#ffffff');
+      px(2.0 + eyeShiftX, -16.9 + eyeShiftY, 1.15, 1.75, '#0f172a');
+      px(2.0 + eyeShiftX, -16.9 + eyeShiftY, 0.5, 0.55, '#ffffff');
+
+      // Tiny pixel nose bridge
+      px(-0.4, -15.3, 0.9, 0.8, skinSh);
+
+      // Subtle warm cheek pixels
+      px(-4.3, -14.7, 1.2, 0.8, 'rgba(225, 105, 95, 0.35)');
+      px(3.1, -14.7, 1.2, 0.8, 'rgba(225, 105, 95, 0.35)');
+
+      // Optional beard / goatee
+      if (appearance.beard) {
+        px(-4.6, -13.9, 9.2, 1.8, 'rgba(28,18,12,0.52)');
+        px(-1.9, -13.0, 3.8, 0.9, 'rgba(18,10,6,0.68)');
+      }
+
+      // Expressive mouth (cheering smile vs focused line)
+      if (isCelebrating) {
+        px(-1.6, -14.1, 3.2, 1.3, '#581c1c');
+        px(-1.2, -14.0, 2.4, 0.5, '#ffffff'); // joyful teeth
+      } else if (isKicking) {
+        px(-1.0, -13.9, 2.0, 0.8, skinDeep);
+      } else {
+        px(-0.9, -13.8, 1.8, 0.55, skinDeep);
+      }
+    } else {
+      // Back of head covered in shaded hair
+      if (appearance.hairStyle !== 'bald') {
+        px(-4.9, -20.6, 9.8, 6.2, hc);
+        px(-4.9, -16.0, 9.8, 1.6, hcSh);
+      }
     }
   }
 
   ctx.restore(); // undo flip before drawing readable numbers/labels
 
-  // Jersey number on back (like image_3fc88835.png "#13")
+  // Jersey number on back with 1px shadow for contrast across all patterns
   if (view === 'back') {
-    ctx.fillStyle = primary === '#ffffff' || primary === '#facc15' || primary === '#f8fafc' ? '#111827' : '#ffffff';
+    const numCol = primary === '#ffffff' || primary === '#facc15' || primary === '#f8fafc' ? '#111827' : '#ffffff';
     ctx.font = `bold ${Math.max(8, Math.round(3.6 * p))}px "Silkscreen", monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(String(number), 0, -8.3 * p);
+    ctx.fillStyle = numCol === '#ffffff' ? 'rgba(0,0,0,0.65)' : 'rgba(255,255,255,0.65)';
+    ctx.fillText(String(number), 1, -8.2 * p + 1);
+    ctx.fillStyle = numCol;
+    ctx.fillText(String(number), 0, -8.2 * p);
   }
 
-  // FIFA-style overhead cursor triangle above head
+  // Overhead cursor triangle above head
   if (isControlled) {
-    const triY = -24.5 * p + Math.sin(animFrame * 0.18) * 1.5;
+    const triY = -24.8 * p + Math.sin(animFrame * 0.18) * 1.5;
     ctx.fillStyle = '#facc15';
     ctx.strokeStyle = '#111318';
     ctx.lineWidth = 1.5;
@@ -294,12 +487,12 @@ export function drawPixelPlayer(ctx: CanvasRenderingContext2D, opts: DrawPlayerO
     if (typeof stamina === 'number' && stamina < 96) {
       const bw = 11 * p;
       ctx.fillStyle = 'rgba(0,0,0,0.65)';
-      ctx.fillRect(-bw / 2, 4.5 * p, bw, 3);
+      ctx.fillRect(-bw / 2, 4.6 * p, bw, 3);
       ctx.fillStyle = stamina > 35 ? '#22c55e' : '#ef4444';
-      ctx.fillRect(-bw / 2 + 0.5, 4.5 * p + 0.5, ((bw - 1) * Math.max(0, stamina)) / 100, 2);
+      ctx.fillRect(-bw / 2 + 0.5, 4.6 * p + 0.5, ((bw - 1) * Math.max(0, stamina)) / 100, 2);
     }
   } else if (isNextSwitch) {
-    const triY = -23.5 * p;
+    const triY = -23.8 * p;
     ctx.strokeStyle = 'rgba(226, 232, 240, 0.85)';
     ctx.lineWidth = 1.4;
     ctx.beginPath();
@@ -316,7 +509,7 @@ export function drawPixelPlayer(ctx: CanvasRenderingContext2D, opts: DrawPlayerO
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(0,0,0,0.72)';
     const w = ctx.measureText(nameLabel).width + 8;
-    const tagY = isControlled ? -31.5 * p : -27 * p;
+    const tagY = isControlled ? -31.8 * p : -27.4 * p;
     ctx.fillRect(-w / 2, tagY, w, 12);
     ctx.fillStyle = isControlled ? '#facc15' : '#f8fafc';
     ctx.fillText(nameLabel, 0, tagY + 9.5);
@@ -326,7 +519,7 @@ export function drawPixelPlayer(ctx: CanvasRenderingContext2D, opts: DrawPlayerO
 }
 
 /**
- * Draws the classic black-and-white pixel soccer ball with altitude shadow.
+ * Draws the classic black-and-white pixel soccer ball with 16-bit spherical shading and altitude shadow.
  */
 export function drawPixelBall(
   ctx: CanvasRenderingContext2D,
@@ -340,35 +533,56 @@ export function drawPixelBall(
   const shadowScale = Math.max(0.45, 1 - z / 95);
   ctx.fillStyle = 'rgba(0,0,0,0.38)';
   ctx.beginPath();
-  ctx.ellipse(x, y + radius * 0.55, radius * 1.1 * shadowScale, radius * 0.45 * shadowScale, 0, 0, Math.PI * 2);
+  ctx.ellipse(x, y + radius * 0.55, radius * 1.15 * shadowScale, radius * 0.45 * shadowScale, 0, 0, Math.PI * 2);
   ctx.fill();
 
   const drawY = y - z;
   ctx.save();
   ctx.translate(Math.round(x), Math.round(drawY));
-  ctx.rotate(rot);
 
   // Outer black outline
-  ctx.fillStyle = '#111318';
+  ctx.fillStyle = '#0b0e14';
   ctx.beginPath();
   ctx.arc(0, 0, radius + 1.5, 0, Math.PI * 2);
   ctx.fill();
 
-  // White ball body
-  ctx.fillStyle = '#f8fafc';
+  // Clip interior for spherical shading + rotating pentagons
+  ctx.save();
   ctx.beginPath();
   ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  ctx.clip();
+
+  // Base off-white sphere
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+
+  // Lower-right cool 16-bit crescent shadow
+  ctx.fillStyle = '#cbd5e1';
+  ctx.beginPath();
+  ctx.arc(radius * 0.35, radius * 0.35, radius * 0.95, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath();
+  ctx.arc(-radius * 0.22, -radius * 0.22, radius * 0.88, 0, Math.PI * 2);
   ctx.fill();
 
-  // Classic pentagon pixel patches
-  ctx.fillStyle = '#18181b';
-  const r2 = radius * 0.36;
+  // Rotating classic pentagon patches
+  ctx.save();
+  ctx.rotate(rot);
+  ctx.fillStyle = '#111827';
+  const r2 = radius * 0.35;
   ctx.fillRect(-r2, -r2, r2 * 2, r2 * 2);
-  ctx.fillRect(-radius * 0.85, -r2 * 0.5, r2 * 0.9, r2);
-  ctx.fillRect(radius * 0.48, -r2 * 0.5, r2 * 0.9, r2);
-  ctx.fillRect(-r2 * 0.5, -radius * 0.85, r2, r2 * 0.9);
-  ctx.fillRect(-r2 * 0.5, radius * 0.48, r2, r2 * 0.9);
+  ctx.fillRect(-radius * 0.88, -r2 * 0.48, r2 * 0.95, r2 * 0.96);
+  ctx.fillRect(radius * 0.45, -r2 * 0.48, r2 * 0.95, r2 * 0.96);
+  ctx.fillRect(-r2 * 0.48, -radius * 0.88, r2 * 0.96, r2 * 0.95);
+  ctx.fillRect(-r2 * 0.48, radius * 0.45, r2 * 0.96, r2 * 0.95);
+  ctx.restore();
 
+  // Crisp top-left specular pixel highlight
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+  ctx.fillRect(-radius * 0.45, -radius * 0.5, Math.max(1.5, radius * 0.28), Math.max(1.5, radius * 0.24));
+
+  ctx.restore();
   ctx.restore();
 }
 

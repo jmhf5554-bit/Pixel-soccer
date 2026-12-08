@@ -22,10 +22,25 @@ import {
   WORLD_W,
   createInitialSimState,
   resetPositionsAfterGoal,
+  setLiveFormation,
+  setLiveTactic,
   stepSoccerSim,
+  substitutePlayer,
 } from './soccerPhysics';
+import { FormationType, TacticStyle } from '../types/game';
 import { soundEngine } from '../audio/soundEngine';
-import { FastForward, Pause, Play, RotateCcw, SkipForward, Volume2, VolumeX } from 'lucide-react';
+import {
+  FastForward,
+  Maximize2,
+  Minimize2,
+  Pause,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  SkipForward,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 
 interface MatchEngineProps {
   config: MatchConfig;
@@ -34,6 +49,7 @@ interface MatchEngineProps {
 }
 
 export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onExit }) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const [phase, setPhase] = useState<EnginePhase>(
@@ -41,11 +57,27 @@ export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onEx
   );
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(soundEngine.muted);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [score, setScore] = useState({ home: 0, away: 0 });
   const [clockSec, setClockSec] = useState(0);
   const [goalInfo, setGoalInfo] = useState<{ scorer: string; team: 'home' | 'away' } | null>(null);
   const [commentary, setCommentary] = useState('Bola rolando!');
+  const [bannerAlert, setBannerAlert] = useState('');
   const [joyKnob, setJoyKnob] = useState({ x: 0, y: 0 });
+  const [liveTactic, setLiveTacticState] = useState<TacticStyle>(config.settings.tactic || 'EQUILIBRADO');
+  const [liveFormation, setLiveFormationState] = useState<FormationType>(config.settings.formation || '1-1-1');
+  const [subsUsed, setSubsUsed] = useState(0);
+  const [liveStats, setLiveStats] = useState({
+    possHome: 50,
+    shotsHome: 0,
+    shotsAway: 0,
+    passesHome: 0,
+    passesAway: 0,
+    savesHome: 0,
+    savesAway: 0,
+    ycHome: 0,
+    ycAway: 0,
+  });
   const [activeHudPlayer, setActiveHudPlayer] = useState({
     name: '',
     pos: '',
@@ -58,8 +90,8 @@ export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onEx
   const initGkClub = config.playerSide === 'home' ? config.awayClub : config.homeClub;
   const initScorer =
     initKickerClub.players.find((p) => p.id === config.careerPlayerId) ||
-    initKickerClub.players[6] ||
-    initKickerClub.players[4];
+    initKickerClub.players[3] ||
+    initKickerClub.players[2];
   const initGk = initGkClub.players[0];
 
   const [penState, setPenState] = useState({
@@ -108,10 +140,13 @@ export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onEx
     penAimY: -0.2,
   });
 
-  // Initialize simulation state once per config
+  // Initialize simulation state & stadium ambience once per config
   useEffect(() => {
     const initial = createInitialSimState(config);
     simRef.current = initial;
+    if (!soundEngine.muted) {
+      soundEngine.startStadiumAmbience();
+    }
     if (initial.phase === 'PLAYING') {
       soundEngine.playWhistle(false);
     }
@@ -125,7 +160,19 @@ export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onEx
         charge: 0,
       });
     }
+    return () => {
+      soundEngine.stopStadiumAmbience();
+    };
   }, [config]);
+
+  // Fullscreen listener
+  useEffect(() => {
+    const onFs = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFs);
+    return () => document.removeEventListener('fullscreenchange', onFs);
+  }, []);
 
   // Keyboard Listeners (FIFA-style layout)
   useEffect(() => {
@@ -186,8 +233,8 @@ export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onEx
       ctx.fillStyle = '#3c8f1f';
       ctx.fillRect(0, STADIUM_TOP, WORLD_W, WORLD_H - STADIUM_TOP);
 
-      // Vertical grass stripes
-      const stripeCount = 16;
+      // Vertical grass stripes across wide stadium turf
+      const stripeCount = 20;
       const stripeW = (PITCH_R - PITCH_L) / stripeCount;
       for (let i = 0; i < stripeCount; i++) {
         ctx.fillStyle = i % 2 === 0 ? '#50ba2d' : '#45a824';
@@ -196,8 +243,21 @@ export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onEx
 
       // Crisp white pitch lines
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 3.5;
       ctx.strokeRect(PITCH_L, PITCH_T, PITCH_R - PITCH_L, PITCH_B - PITCH_T);
+
+      // Corner quarter-circle arcs
+      const cRad = 18;
+      [
+        [PITCH_L, PITCH_T, 0, Math.PI * 0.5],
+        [PITCH_R, PITCH_T, Math.PI * 0.5, Math.PI],
+        [PITCH_R, PITCH_B, Math.PI, Math.PI * 1.5],
+        [PITCH_L, PITCH_B, Math.PI * 1.5, Math.PI * 2],
+      ].forEach(([cx, cy, a0, a1]) => {
+        ctx.beginPath();
+        ctx.arc(cx, cy, cRad, a0, a1);
+        ctx.stroke();
+      });
 
       // Center line & circle
       ctx.beginPath();
@@ -206,80 +266,105 @@ export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onEx
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(PITCH_CX, PITCH_CY, 72, 0, Math.PI * 2);
+      ctx.arc(PITCH_CX, PITCH_CY, 96, 0, Math.PI * 2);
       ctx.stroke();
 
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.arc(PITCH_CX, PITCH_CY, 5, 0, Math.PI * 2);
+      ctx.arc(PITCH_CX, PITCH_CY, 5.5, 0, Math.PI * 2);
       ctx.fill();
 
       // Penalty boxes
       ctx.strokeRect(PITCH_L, PITCH_CY - PEN_BOX_H / 2, PEN_BOX_W, PEN_BOX_H);
       ctx.strokeRect(PITCH_R - PEN_BOX_W, PITCH_CY - PEN_BOX_H / 2, PEN_BOX_W, PEN_BOX_H);
 
+      // Penalty box arcs (Meia-lua)
+      ctx.beginPath();
+      ctx.arc(PITCH_L + 145, PITCH_CY, 84, -0.68, 0.68);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(PITCH_R - 145, PITCH_CY, 84, Math.PI - 0.68, Math.PI + 0.68);
+      ctx.stroke();
+
       // Penalty spots
       ctx.beginPath();
-      ctx.arc(PITCH_L + 102, PITCH_CY, 3.5, 0, Math.PI * 2);
-      ctx.arc(PITCH_R - 102, PITCH_CY, 3.5, 0, Math.PI * 2);
+      ctx.arc(PITCH_L + 145, PITCH_CY, 4, 0, Math.PI * 2);
+      ctx.arc(PITCH_R - 145, PITCH_CY, 4, 0, Math.PI * 2);
       ctx.fill();
 
       // 6-yard boxes
-      ctx.strokeRect(PITCH_L, PITCH_CY - 82, 52, 164);
-      ctx.strokeRect(PITCH_R - 52, PITCH_CY - 82, 52, 164);
+      ctx.strokeRect(PITCH_L, PITCH_CY - 102, 72, 204);
+      ctx.strokeRect(PITCH_R - 72, PITCH_CY - 102, 72, 204);
 
-      // Left Goal (Net with ripple!)
-      const leftShake = sim.netRippleLeft > 0 ? Math.sin(sim.netRippleLeft * 0.9) * 4 : 0;
-      ctx.fillStyle = 'rgba(255,255,255,0.18)';
-      ctx.fillRect(PITCH_L - 28 + leftShake, GOAL_TOP, 28, GOAL_BOT - GOAL_TOP);
-      ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+      // Left Goal (Net with multi-string ripple!)
+      const leftShake = sim.netRippleLeft > 0 ? Math.sin(sim.netRippleLeft * 0.9) * 6 : 0;
+      ctx.fillStyle = 'rgba(255,255,255,0.20)';
+      ctx.fillRect(PITCH_L - 34 + leftShake, GOAL_TOP, 34, GOAL_BOT - GOAL_TOP);
+      ctx.strokeStyle = 'rgba(255,255,255,0.55)';
       ctx.lineWidth = 1.2;
-      for (let gy = GOAL_TOP; gy <= GOAL_BOT; gy += 13) {
+      for (let gy = GOAL_TOP; gy <= GOAL_BOT; gy += 12) {
         ctx.beginPath();
-        ctx.moveTo(PITCH_L - 28 + leftShake, gy);
+        ctx.moveTo(PITCH_L - 34 + leftShake, gy);
         ctx.lineTo(PITCH_L, gy);
         ctx.stroke();
       }
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 4.5;
-      ctx.strokeRect(PITCH_L - 28 + leftShake, GOAL_TOP, 28, GOAL_BOT - GOAL_TOP);
-
-      // Right Goal (Net with ripple!)
-      const rightShake = sim.netRippleRight > 0 ? Math.sin(sim.netRippleRight * 0.9) * 4 : 0;
-      ctx.fillStyle = 'rgba(255,255,255,0.18)';
-      ctx.fillRect(PITCH_R + rightShake, GOAL_TOP, 28, GOAL_BOT - GOAL_TOP);
-      ctx.strokeStyle = 'rgba(255,255,255,0.5)';
-      ctx.lineWidth = 1.2;
-      for (let gy = GOAL_TOP; gy <= GOAL_BOT; gy += 13) {
+      for (let gx = PITCH_L - 26; gx < PITCH_L; gx += 10) {
         ctx.beginPath();
-        ctx.moveTo(PITCH_R, gy);
-        ctx.lineTo(PITCH_R + 28 + rightShake, gy);
+        ctx.moveTo(gx + leftShake * 0.6, GOAL_TOP);
+        ctx.lineTo(gx + leftShake * 0.6, GOAL_BOT);
         ctx.stroke();
       }
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 4.5;
-      ctx.strokeRect(PITCH_R + rightShake, GOAL_TOP, 28, GOAL_BOT - GOAL_TOP);
+      ctx.lineWidth = 5;
+      ctx.strokeRect(PITCH_L - 34 + leftShake, GOAL_TOP, 34, GOAL_BOT - GOAL_TOP);
+
+      // Right Goal (Net with multi-string ripple!)
+      const rightShake = sim.netRippleRight > 0 ? Math.sin(sim.netRippleRight * 0.9) * 6 : 0;
+      ctx.fillStyle = 'rgba(255,255,255,0.20)';
+      ctx.fillRect(PITCH_R + rightShake, GOAL_TOP, 34, GOAL_BOT - GOAL_TOP);
+      ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+      ctx.lineWidth = 1.2;
+      for (let gy = GOAL_TOP; gy <= GOAL_BOT; gy += 12) {
+        ctx.beginPath();
+        ctx.moveTo(PITCH_R, gy);
+        ctx.lineTo(PITCH_R + 34 + rightShake, gy);
+        ctx.stroke();
+      }
+      for (let gx = PITCH_R + 10; gx < PITCH_R + 34; gx += 10) {
+        ctx.beginPath();
+        ctx.moveTo(gx + rightShake * 0.6, GOAL_TOP);
+        ctx.lineTo(gx + rightShake * 0.6, GOAL_BOT);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 5;
+      ctx.strokeRect(PITCH_R + rightShake, GOAL_TOP, 34, GOAL_BOT - GOAL_TOP);
     };
 
     const drawRadarMinimap = (ctx: CanvasRenderingContext2D, sim: SoccerSimState) => {
-      const rw = 160;
-      const rh = 78;
+      const rw = 184;
+      const rh = 82;
       const rx = VIEW_W / 2 - rw / 2;
       const ry = VIEW_H - rh - 10;
 
       ctx.save();
-      ctx.fillStyle = 'rgba(9, 14, 10, 0.78)';
+      ctx.fillStyle = 'rgba(9, 14, 10, 0.8)';
       ctx.fillRect(rx, ry, rw, rh);
-      ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.34)';
       ctx.lineWidth = 1.5;
       ctx.strokeRect(rx, ry, rw, rh);
 
-      // Center line
+      // Center line, circle & penalty boxes
       ctx.strokeStyle = 'rgba(255,255,255,0.22)';
       ctx.beginPath();
       ctx.moveTo(rx + rw / 2, ry);
       ctx.lineTo(rx + rw / 2, ry + rh);
       ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(rx + rw / 2, ry + rh / 2, 10, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeRect(rx, ry + rh * 0.27, 22, rh * 0.46);
+      ctx.strokeRect(rx + rw - 22, ry + rh * 0.27, 22, rh * 0.46);
 
       const mapX = (wx: number) => rx + 4 + ((wx - PITCH_L) / (PITCH_R - PITCH_L)) * (rw - 8);
       const mapY = (wy: number) => ry + 4 + ((wy - PITCH_T) / (PITCH_B - PITCH_T)) * (rh - 8);
@@ -420,7 +505,7 @@ export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onEx
       drawPixelBall(ctx, bx, by, sim.penBallZ * 120, sim.penTick * 0.4, 15 * bScale);
 
       const kicker =
-        kickerClub.players.find((p) => p.name === sim.penScorerName) || kickerClub.players[6];
+        kickerClub.players.find((p) => p.name === sim.penScorerName) || kickerClub.players[3];
       const runUp = sim.penPhase === 'SHOOT' ? Math.min(1, sim.penTick / 8) * 18 : 0;
       drawPixelPlayer(ctx, {
         x: VIEW_W / 2 - 42,
@@ -503,13 +588,36 @@ export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onEx
 
       drawWorldPitch(ctx, sim);
 
-      // Draw turf/shot particles
+      // Draw crisp expanding impact rings on turf (shots, passes, saves, tackles)
+      sim.impactRings.forEach((rg) => {
+        ctx.save();
+        ctx.strokeStyle = rg.color;
+        ctx.lineWidth = 2.4;
+        ctx.globalAlpha = Math.max(0.1, rg.life / 14);
+        ctx.beginPath();
+        ctx.ellipse(rg.x, rg.y + 3, rg.r, rg.r * 0.56, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      });
+
+      // Draw turf/shot/confetti particles
       sim.particles.forEach((pt) => {
         ctx.fillStyle = pt.color;
         ctx.globalAlpha = Math.max(0.15, pt.life / 24);
         ctx.fillRect(pt.x - pt.size / 2, pt.y - pt.size / 2, pt.size, pt.size);
       });
       ctx.globalAlpha = 1;
+
+      // Draw translucent pixel ball motion trail on fast shots & crosses
+      if (!activeFrame && sim.ballTrail.length > 1) {
+        sim.ballTrail.forEach((tp, idx) => {
+          const frac = (idx + 1) / sim.ballTrail.length;
+          ctx.fillStyle = `rgba(250, 204, 21, ${(frac * 0.36).toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(tp.x, tp.y - tp.z, 2.2 + frac * 4.2, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
 
       const entities = activeFrame ? activeFrame.players : sim.players;
       const bx = activeFrame ? activeFrame.ballX : sim.ballX;
@@ -522,7 +630,7 @@ export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onEx
 
       sorted.forEach((ent) => {
         if (!ballDrawn && by < ent.y) {
-          drawPixelBall(ctx, bx, by, bz, brot, 6.4);
+          drawPixelBall(ctx, bx, by, bz, brot, 7.0);
           ballDrawn = true;
         }
         const kit = ent.team === 'home' ? config.homeClub.kit : config.awayClub.kit;
@@ -534,7 +642,7 @@ export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onEx
         drawPixelPlayer(ctx, {
           x: ent.x,
           y: ent.y,
-          scale: 2.4,
+          scale: 2.65,
           kit,
           appearance: ent.appearance,
           isGk: ent.isGk,
@@ -544,11 +652,16 @@ export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onEx
           isKicking: ent.isKicking,
           isDiving: ent.isDiving,
           isCelebrating: sim.phase === 'GOAL_BANNER' && ent.team === sim.lastTouchTeam,
+          hasBall: !activeFrame && ent.id === sim.carrierId,
           number: ent.number,
           isControlled: isCtrl,
-          isPassTarget: !activeFrame && ent.id === sim.passTargetId,
+          isPassTarget:
+            !activeFrame &&
+            (ent.id === sim.passTargetId || ent.id === sim.incomingPassTargetId),
           isNextSwitch: !activeFrame && ent.id === sim.nextSwitchId,
-          isSliding: (simP?.slideTimer || 0) > 0 || (simP?.stunTimer || 0) > 0,
+          isSliding: activeFrame
+            ? Boolean(ent.isSliding)
+            : (simP?.slideTimer || 0) > 0 || (simP?.stunTimer || 0) > 0,
           stamina: simP?.stamina,
           aimX: simP?.aimX,
           aimY: simP?.aimY,
@@ -557,7 +670,7 @@ export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onEx
       });
 
       if (!ballDrawn) {
-        drawPixelBall(ctx, bx, by, bz, brot, 6.4);
+        drawPixelBall(ctx, bx, by, bz, brot, 7.0);
       }
 
       // Shot Power Bar above controlled player
@@ -639,16 +752,31 @@ export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onEx
           },
         });
 
-        // Throttled HUD nameplate sync (every 6 ticks)
-        if (sim.tick % 6 === 0 && sim.phase === 'PLAYING') {
-          const ctrl = sim.players.find((p) => p.id === sim.controlledId);
-          if (ctrl) {
-            setActiveHudPlayer({
-              name: ctrl.playerData.name,
-              pos: ctrl.playerData.position,
-              ovr: ctrl.playerData.ovr,
-              stamina: Math.round(ctrl.stamina),
-              charge: Math.round(sim.shootCharge * 100),
+        // Throttled HUD nameplate + live match stats sync (every 6 ticks)
+        if (sim.tick % 6 === 0) {
+          setBannerAlert(sim.bannerAlertTimer > 0 ? sim.bannerAlert : '');
+          if (sim.phase === 'PLAYING') {
+            const ctrl = sim.players.find((p) => p.id === sim.controlledId);
+            if (ctrl) {
+              setActiveHudPlayer({
+                name: ctrl.playerData.name,
+                pos: ctrl.playerData.position,
+                ovr: ctrl.playerData.ovr,
+                stamina: Math.round(ctrl.stamina),
+                charge: Math.round(sim.shootCharge * 100),
+              });
+            }
+            const totalPoss = Math.max(1, sim.possessionTicksHome + sim.possessionTicksAway);
+            setLiveStats({
+              possHome: Math.round((sim.possessionTicksHome / totalPoss) * 100),
+              shotsHome: sim.shotsHome,
+              shotsAway: sim.shotsAway,
+              passesHome: sim.passesHome,
+              passesAway: sim.passesAway,
+              savesHome: sim.savesHome,
+              savesAway: sim.savesAway,
+              ycHome: sim.yellowCardsHome,
+              ycAway: sim.yellowCardsAway,
             });
           }
         }
@@ -755,61 +883,145 @@ export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onEx
     setJoyKnob({ x: 0, y: 0 });
   };
 
+  const toggleFullscreen = async () => {
+    soundEngine.playClick();
+    try {
+      if (!document.fullscreenElement && containerRef.current) {
+        await containerRef.current.requestFullscreen();
+      } else if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // ignore fullscreen denial in restricted iframe
+    }
+  };
+
+  const handleQuickSubstitute = () => {
+    const sim = simRef.current;
+    if (!sim || subsUsed >= 3) return;
+    const playerClub = config.playerSide === 'home' ? config.homeClub : config.awayClub;
+    const candidates = sim.players
+      .filter((p) => p.team === config.playerSide && !p.isGk && p.id !== config.careerPlayerId)
+      .sort((a, b) => a.stamina - b.stamina);
+    const out = candidates[0];
+    if (!out) return;
+    const bench = playerClub.players.slice(4);
+    const reserve = bench[subsUsed] || {
+      ...out.playerData,
+      id: `sub_${Date.now()}`,
+      name: `Reserva #${20 + subsUsed}`,
+      number: 20 + subsUsed,
+      ovr: Math.max(70, out.playerData.ovr - 1),
+    };
+    if (substitutePlayer(sim, config.playerSide, out.id, reserve)) {
+      soundEngine.playWhistle(false);
+      setSubsUsed((s) => s + 1);
+      setBannerAlert(sim.bannerAlert);
+      setCommentary(sim.commentary);
+    }
+  };
+
   return (
-    <div className="min-h-screen bg-[#070b08] flex flex-col items-center justify-center p-2 sm:p-4">
-      <div className="relative w-full max-w-5xl aspect-video bg-black border-2 border-emerald-950 rounded-lg overflow-hidden shadow-2xl">
+    <div
+      ref={containerRef}
+      className="h-screen w-screen bg-[#060907] flex flex-col items-center justify-center p-1 sm:p-2 overflow-hidden"
+    >
+      <div className="relative w-full max-w-[1440px] flex-1 max-h-[calc(100vh-38px)] aspect-video mx-auto bg-black border-2 border-emerald-900/70 rounded-lg overflow-hidden shadow-2xl">
         <canvas
           ref={canvasRef}
           width={VIEW_W}
           height={VIEW_H}
           onMouseMove={handlePenaltyCanvasMouseMove}
           onClick={handlePenaltyCanvasClick}
-          className={`w-full h-full block pixelated ${
+          className={`w-full h-full block pixelated object-contain ${
             phase === 'PENALTY_MODE' && penState.turn === 'player' && penState.penPhase === 'AIM'
               ? 'cursor-crosshair'
               : ''
           }`}
         />
 
-        {/* === TOP-LEFT BROADCAST SCOREBOARD === */}
+        {/* === TOP-CENTER TRANSIENT MATCH EVENT BANNER === */}
+        {bannerAlert && phase === 'PLAYING' && (
+          <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 bg-[#090d14]/95 border-2 border-amber-400 px-4 py-1.5 rounded shadow-xl pointer-events-none">
+            <span className="font-pixel text-[11px] sm:text-xs text-amber-300 tracking-wide">
+              {bannerAlert}
+            </span>
+          </div>
+        )}
+
+        {/* === TOP-LEFT HIGH-CONTRAST BROADCAST SCOREBOARD & STATS === */}
         {phase === 'WARMUP' && (
-          <div className="absolute top-3 left-3 flex items-center gap-2 bg-black/80 border border-white/15 px-3 py-1.5 rounded">
+          <div className="absolute top-3 left-3 flex items-center gap-2 bg-black/85 border-2 border-white/25 px-3.5 py-2 rounded shadow-lg">
             <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
-            <span className="font-pixel text-[11px] text-white">AO VIVO · AQUECIMENTO</span>
+            <span className="font-pixel text-xs text-white">AO VIVO · AQUECIMENTO</span>
           </div>
         )}
 
         {(phase === 'PLAYING' || phase === 'GOAL_BANNER' || phase === 'REPLAY') && (
-          <div className="absolute top-3 left-3 flex flex-col gap-1.5">
-            <div className="flex items-center bg-[#090d14]/92 border border-white/20 rounded overflow-hidden shadow-lg">
+          <div className="absolute top-2.5 left-2.5 flex flex-col gap-1.5">
+            <div className="flex items-stretch bg-[#070b11]/95 border-2 border-white/25 rounded-md overflow-hidden shadow-2xl">
               {phase === 'REPLAY' && (
-                <div className="px-2.5 py-1.5 bg-red-600 font-pixel text-[10px] text-white flex items-center gap-1.5">
-                  <RotateCcw className="w-3 h-3" />
+                <div className="px-3 py-1.5 bg-red-600 font-pixel text-[11px] text-white flex items-center gap-1.5">
+                  <RotateCcw className="w-3.5 h-3.5" />
                   <span>REPLAY</span>
                 </div>
               )}
-              <div className="flex items-center gap-2 px-3 py-1.5">
+              <div className="flex items-center gap-2.5 px-3.5 py-1.5">
                 <span
-                  className="w-2.5 h-4 rounded-xs"
+                  className="w-3 h-5 rounded-xs border border-white/30"
                   style={{ backgroundColor: config.homeClub.kit.primary }}
                 />
-                <span className="font-pixel text-xs text-white">{config.homeClub.shortName}</span>
-                <span className="font-pixel text-sm text-amber-400 px-1.5 font-mono-num">
+                <span className="font-pixel text-xs sm:text-sm text-white tracking-wide">
+                  {config.homeClub.shortName}
+                </span>
+                {liveStats.ycHome > 0 && (
+                  <span className="text-[10px] font-mono-num bg-amber-400 text-slate-950 font-extrabold px-1 rounded-xs">
+                    {liveStats.ycHome}
+                  </span>
+                )}
+                <span className="font-pixel text-base sm:text-lg text-amber-300 px-2 py-0.5 bg-black/60 rounded font-mono-num">
                   {score.home} - {score.away}
                 </span>
-                <span className="font-pixel text-xs text-white">{config.awayClub.shortName}</span>
+                {liveStats.ycAway > 0 && (
+                  <span className="text-[10px] font-mono-num bg-amber-400 text-slate-950 font-extrabold px-1 rounded-xs">
+                    {liveStats.ycAway}
+                  </span>
+                )}
+                <span className="font-pixel text-xs sm:text-sm text-white tracking-wide">
+                  {config.awayClub.shortName}
+                </span>
                 <span
-                  className="w-2.5 h-4 rounded-xs"
+                  className="w-3 h-5 rounded-xs border border-white/30"
                   style={{ backgroundColor: config.awayClub.kit.primary }}
                 />
               </div>
-              <div className="px-2.5 py-1.5 bg-emerald-700 font-mono-num text-xs font-bold text-white">
+              <div className="px-3 py-1.5 bg-emerald-400 font-mono-num text-sm sm:text-base font-black text-slate-950 flex items-center">
                 {displayMinute}&apos;
               </div>
             </div>
 
+            {phase === 'PLAYING' && (
+              <div className="hidden sm:flex items-center gap-3 bg-[#070b11]/88 border border-white/15 px-3 py-1 rounded text-[10px] font-mono-num text-slate-300 w-fit">
+                <span>
+                  Posse <strong className="text-white">{liveStats.possHome}%</strong>-{100 - liveStats.possHome}%
+                </span>
+                <span>·</span>
+                <span>
+                  Chutes <strong className="text-white">{liveStats.shotsHome}</strong>-{liveStats.shotsAway}
+                </span>
+                <span>·</span>
+                <span>
+                  Passes <strong className="text-white">{liveStats.passesHome}</strong>-{liveStats.passesAway}
+                </span>
+                <span>·</span>
+                <span>
+                  Tática <strong className="text-amber-300">{liveTactic === 'CONTRA_ATAQUE' ? 'CONTRA-ATQ' : liveTactic}</strong> ({liveFormation})
+                </span>
+              </div>
+            )}
+
             {phase === 'PLAYING' && commentary && (
-              <div className="bg-black/75 border border-white/10 px-2.5 py-1 rounded text-[11px] font-semibold text-amber-300 w-fit">
+              <div className="bg-black/80 border border-amber-400/25 px-3 py-1 rounded text-[11px] font-semibold text-amber-300 w-fit">
                 {commentary}
               </div>
             )}
@@ -929,11 +1141,20 @@ export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onEx
                 </button>
               )}
               <button
+                onClick={toggleFullscreen}
+                title={isFullscreen ? 'Sair da Tela Cheia' : 'Tela Cheia'}
+                className="p-2 bg-black/80 hover:bg-black text-white border border-white/20 rounded cursor-pointer"
+              >
+                {isFullscreen ? <Minimize2 className="w-4 h-4 text-amber-300" /> : <Maximize2 className="w-4 h-4" />}
+              </button>
+              <button
                 onClick={() => {
-                  soundEngine.muted = !muted;
-                  setMuted(!muted);
+                  const nextMute = !muted;
+                  soundEngine.setMuted(nextMute);
+                  if (!nextMute) soundEngine.startStadiumAmbience();
+                  setMuted(nextMute);
                 }}
-                className="p-2 bg-black/75 hover:bg-black text-white border border-white/15 rounded cursor-pointer"
+                className="p-2 bg-black/80 hover:bg-black text-white border border-white/20 rounded cursor-pointer"
               >
                 {muted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4" />}
               </button>
@@ -944,7 +1165,7 @@ export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onEx
                     setPaused(!paused);
                   }
                 }}
-                className="p-2 bg-black/75 hover:bg-black text-white border border-white/15 rounded cursor-pointer"
+                className="p-2 bg-black/80 hover:bg-black text-white border border-white/20 rounded cursor-pointer"
               >
                 {paused ? <Play className="w-4 h-4 text-emerald-400" /> : <Pause className="w-4 h-4" />}
               </button>
@@ -1095,22 +1316,85 @@ export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onEx
           </>
         )}
 
-        {/* === PAUSE MODAL === */}
+        {/* === PAUSE & LIVE TACTICS MODAL === */}
         {paused && phase !== 'FULL_TIME' && (
-          <div className="absolute inset-0 bg-black/80 flex items-center justify-center p-4">
-            <div className="bg-[#111c14] border border-emerald-700/60 rounded-lg p-6 w-full max-w-md text-center space-y-4">
-              <h2 className="font-pixel text-lg text-amber-400">JOGO PAUSADO</h2>
-              <div className="text-xs text-slate-300 space-y-1 text-left bg-black/40 p-3 rounded">
-                <p><strong className="text-white">WASD / Setas:</strong> Mover & Mirar chute</p>
-                <p><strong className="text-white">Espaço / J:</strong> Passe curto / Trocar jogador</p>
-                <p><strong className="text-white">Q / U:</strong> Passe em profundidade (Enfiada)</p>
-                <p><strong className="text-white">H:</strong> Cruzamento alto na área</p>
-                <p><strong className="text-white">C + K/X:</strong> Chute Colocado com efeito (Finesse)</p>
-                <p><strong className="text-white">E:</strong> Finta / Drible curto</p>
-                <p><strong className="text-white">K / X:</strong> Chutar (segure p/ força) / Carrinho</p>
-                <p><strong className="text-white">Shift:</strong> Correr (Sprint)</p>
+          <div className="absolute inset-0 bg-black/82 flex items-center justify-center p-4 z-30">
+            <div className="bg-[#111c14] border border-emerald-700/60 rounded-lg p-5 w-full max-w-lg text-center space-y-4">
+              <h2 className="font-pixel text-lg text-amber-400">PAUSA & TÁTICA AO VIVO</h2>
+
+              {/* Live Formation & Tactic switcher */}
+              <div className="bg-black/45 p-3 rounded border border-white/10 space-y-2.5 text-left">
+                <div>
+                  <span className="text-[11px] font-bold text-slate-400 uppercase block mb-1">Formação</span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(['1-1-1', '2-0-1', '1-0-2'] as FormationType[]).map((f) => (
+                      <button
+                        key={f}
+                        onClick={() => {
+                          setLiveFormationState(f);
+                          if (simRef.current) setLiveFormation(simRef.current, config.playerSide, f);
+                        }}
+                        className={`py-1.5 text-xs font-bold rounded cursor-pointer ${
+                          liveFormation === f ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-slate-300'
+                        }`}
+                      >
+                        {f}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <span className="text-[11px] font-bold text-slate-400 uppercase block mb-1">Estilo Tático</span>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {(
+                      [
+                        { id: 'OFENSIVO', label: 'Ofensivo' },
+                        { id: 'EQUILIBRADO', label: 'Equilibr.' },
+                        { id: 'CONTRA_ATAQUE', label: 'Contra-Atq' },
+                        { id: 'RETRANCADO', label: 'Retranca' },
+                      ] as { id: TacticStyle; label: string }[]
+                    ).map((t) => (
+                      <button
+                        key={t.id}
+                        onClick={() => {
+                          setLiveTacticState(t.id);
+                          if (simRef.current) setLiveTactic(simRef.current, config.playerSide, t.id);
+                        }}
+                        className={`py-1.5 text-[11px] font-bold rounded cursor-pointer ${
+                          liveTactic === t.id ? 'bg-emerald-500 text-slate-950' : 'bg-white/10 text-slate-300'
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between pt-1">
+                  <span className="text-[11px] text-slate-300">
+                    Substituições usadas: <strong className="text-amber-400 font-mono-num">{subsUsed}/3</strong>
+                  </span>
+                  <button
+                    disabled={subsUsed >= 3}
+                    onClick={handleQuickSubstitute}
+                    className="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-xs font-bold rounded flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Substituir Cansado</span>
+                  </button>
+                </div>
               </div>
-              <div className="flex flex-col gap-2.5 pt-1">
+
+              <div className="text-[11px] text-slate-300 grid grid-cols-2 gap-1 text-left bg-black/40 p-2.5 rounded">
+                <p><strong className="text-white">WASD/Setas:</strong> Mover & Mirar</p>
+                <p><strong className="text-white">Espaço/J:</strong> Passe / Trocar</p>
+                <p><strong className="text-white">Q / U:</strong> Enfiada</p>
+                <p><strong className="text-white">H / C:</strong> Cruzamento / Colocado</p>
+                <p><strong className="text-white">E:</strong> Finta rápida</p>
+                <p><strong className="text-white">K / X:</strong> Chutar / Carrinho</p>
+              </div>
+              <div className="flex flex-col gap-2 pt-1">
                 <button
                   onClick={() => {
                     if (simRef.current) simRef.current.paused = false;
@@ -1122,7 +1406,7 @@ export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onEx
                 </button>
                 <button
                   onClick={onExit}
-                  className="py-2.5 bg-red-900/60 hover:bg-red-800 text-red-100 font-bold text-sm rounded cursor-pointer"
+                  className="py-2 bg-red-900/60 hover:bg-red-800 text-red-100 font-bold text-xs rounded cursor-pointer"
                 >
                   Abandonar Partida
                 </button>
@@ -1148,7 +1432,7 @@ export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onEx
                 )}
               </div>
 
-              <div className="grid grid-cols-3 gap-2 text-center bg-black/40 p-3 rounded border border-white/10 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center bg-black/40 p-3 rounded border border-white/10 text-xs">
                 <div>
                   <p className="text-slate-400">Posse</p>
                   <p className="font-bold text-white font-mono-num mt-0.5">
@@ -1159,6 +1443,12 @@ export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onEx
                   <p className="text-slate-400">Finalizações</p>
                   <p className="font-bold text-white font-mono-num mt-0.5">
                     {finalResult.shotsHome} - {finalResult.shotsAway}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-slate-400">Passes / Amarelos</p>
+                  <p className="font-bold text-white font-mono-num mt-0.5">
+                    {finalResult.passesHome ?? 0}-{finalResult.passesAway ?? 0} · 🟨{finalResult.yellowCardsHome ?? 0}-{finalResult.yellowCardsAway ?? 0}
                   </p>
                 </div>
                 <div>
@@ -1196,19 +1486,19 @@ export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onEx
         )}
       </div>
 
-      {/* FIFA Controls Legend */}
-      <div className="mt-3 flex flex-wrap items-center justify-center gap-3 text-xs text-slate-400">
+      {/* FIFA Controls Legend (compact to maximize pitch height) */}
+      <div className="mt-1 flex flex-wrap items-center justify-center gap-2.5 text-[11px] text-slate-400">
         <span><strong className="text-slate-200">WASD/Setas</strong> Mover</span>
         <span>·</span>
         <span><strong className="text-slate-200">Espaço</strong> Passe/Trocar</span>
         <span>·</span>
         <span><strong className="text-slate-200">Q</strong> Enfiada</span>
         <span>·</span>
-        <span><strong className="text-slate-200">C</strong> Cruzar / Colocado</span>
+        <span><strong className="text-slate-200">C</strong> Colocado</span>
         <span>·</span>
         <span><strong className="text-slate-200">E</strong> Finta</span>
         <span>·</span>
-        <span><strong className="text-slate-200">K / X</strong> Chute / Carrinho</span>
+        <span><strong className="text-slate-200">K/X</strong> Chute/Carrinho</span>
         <span>·</span>
         <span><strong className="text-slate-200">Shift</strong> Correr</span>
       </div>

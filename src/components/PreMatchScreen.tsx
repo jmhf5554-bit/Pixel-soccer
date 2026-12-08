@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { MatchConfig, MatchSettings } from '../types/game';
+import { FormationType, MatchConfig, MatchSettings, TacticStyle } from '../types/game';
+import { getFormationSlots } from '../canvas/soccerPhysics';
 import { ClubCrest, PixelPlayerPreview } from './PixelSpritePreview';
 import { soundEngine } from '../audio/soundEngine';
-import { ArrowLeft, Play, Settings2, Shield, Users } from 'lucide-react';
+import { ArrowLeft, Compass, Play, Settings2, Shield, Users } from 'lucide-react';
 
 interface PreMatchScreenProps {
   config: MatchConfig;
@@ -10,24 +11,35 @@ interface PreMatchScreenProps {
   onBack: () => void;
 }
 
+const TACTIC_OPTIONS: { id: TacticStyle; label: string; desc: string }[] = [
+  { id: 'OFENSIVO', label: 'Ofensivo', desc: 'Linha alta, pressão constante e meias apoiando o ataque.' },
+  { id: 'EQUILIBRADO', label: 'Equilibrado', desc: 'Compactação balanceada entre defesa, meio e ataque.' },
+  { id: 'CONTRA_ATAQUE', label: 'Contra-Ataque', desc: 'Bloco médio-baixo sem bola e arrancadas rápidas ao recuperar.' },
+  { id: 'RETRANCADO', label: 'Retranca', desc: 'Linha recuada protegendo a área com marcação fechada.' },
+];
+
 export const PreMatchScreen: React.FC<PreMatchScreenProps> = ({
   config,
   onStartMatch,
   onBack,
 }) => {
-  const [tab, setTab] = useState<'PREVIEW' | 'LINEUP' | 'OPTIONS'>('PREVIEW');
-  const [settings, setSettings] = useState<MatchSettings>(config.settings);
+  const [tab, setTab] = useState<'PREVIEW' | 'LINEUP' | 'TACTICS' | 'OPTIONS'>('PREVIEW');
+  const [settings, setSettings] = useState<MatchSettings>({
+    ...config.settings,
+    formation: config.settings.formation || '1-1-1',
+    tactic: config.settings.tactic || 'EQUILIBRADO',
+  });
 
   const playerClub = config.playerSide === 'home' ? config.homeClub : config.awayClub;
   const aiClub = config.playerSide === 'home' ? config.awayClub : config.homeClub;
 
   const homeCaptain =
     config.homeClub.players.find((p) => p.id === config.careerPlayerId) ||
-    config.homeClub.players[4] ||
+    config.homeClub.players[3] ||
     config.homeClub.players[0];
   const awayCaptain =
     config.awayClub.players.find((p) => p.id === config.careerPlayerId) ||
-    config.awayClub.players[6] ||
+    config.awayClub.players[3] ||
     config.awayClub.players[0];
 
   return (
@@ -89,6 +101,20 @@ export const PreMatchScreen: React.FC<PreMatchScreenProps> = ({
         >
           <Users className="w-3.5 h-3.5" />
           <span>Escalação</span>
+        </button>
+        <button
+          onClick={() => {
+            soundEngine.playClick();
+            setTab('TACTICS');
+          }}
+          className={`px-4 py-1.5 text-xs font-semibold rounded transition-colors cursor-pointer flex items-center gap-1.5 ${
+            tab === 'TACTICS'
+              ? 'bg-emerald-600 text-white'
+              : 'text-slate-400 hover:text-white hover:bg-white/5'
+          }`}
+        >
+          <Compass className="w-3.5 h-3.5" />
+          <span>Tática ({settings.formation})</span>
         </button>
         <button
           onClick={() => {
@@ -213,7 +239,7 @@ export const PreMatchScreen: React.FC<PreMatchScreenProps> = ({
                   <h2 className="font-bold text-sm text-white">{side.label}</h2>
                 </div>
                 <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
-                  {side.club.players.slice(0, 7).map((pl) => (
+                  {side.club.players.slice(0, 4).map((pl) => (
                     <div
                       key={pl.id}
                       className={`flex items-center justify-between px-3 py-1.5 rounded text-xs ${
@@ -233,6 +259,96 @@ export const PreMatchScreen: React.FC<PreMatchScreenProps> = ({
                 </div>
               </div>
             ))}
+          </div>
+        )}
+
+        {tab === 'TACTICS' && (
+          <div className="relative z-10 max-w-4xl w-full mx-auto my-auto grid grid-cols-1 md:grid-cols-12 gap-5 bg-black/80 border border-white/15 rounded-lg p-6 backdrop-blur-sm">
+            <div className="md:col-span-5 space-y-3">
+              <h2 className="font-pixel text-xs text-amber-400">PRANCHETA TÁTICA · {settings.formation}</h2>
+              <div className="relative w-full aspect-[16/10] bg-emerald-900/75 border-2 border-white/60 rounded overflow-hidden">
+                <div className="absolute inset-y-0 left-1/2 w-0.5 bg-white/40" />
+                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-12 h-12 rounded-full border border-white/40" />
+                <div className="absolute left-0 top-1/4 bottom-1/4 w-6 border-y border-r border-white/45" />
+                <div className="absolute right-0 top-1/4 bottom-1/4 w-6 border-y border-l border-white/45" />
+                {getFormationSlots(settings.formation || '1-1-1').map((slot, i) => {
+                  const pl = playerClub.players[i];
+                  return (
+                    <div
+                      key={i}
+                      style={{
+                        left: `${slot.rx * 165}%`,
+                        top: `${slot.ry * 100}%`,
+                      }}
+                      className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center"
+                    >
+                      <span
+                        className="w-5 h-5 rounded-full border-2 border-white text-[9px] font-bold flex items-center justify-center shadow"
+                        style={{
+                          backgroundColor: slot.role === 'GK' ? playerClub.kit.gkColor : playerClub.kit.primary,
+                          color: playerClub.kit.primary === '#ffffff' ? '#111827' : '#ffffff',
+                        }}
+                      >
+                        {pl?.number ?? i + 1}
+                      </span>
+                      <span className="text-[9px] font-bold text-amber-300 mt-0.5 bg-black/70 px-1 rounded">
+                        {slot.role}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] text-slate-400">
+                Os 4 titulares (4v4) se posicionam e pressionam conforme a formação e estilo escolhidos.
+              </p>
+            </div>
+
+            <div className="md:col-span-7 space-y-4">
+              <div>
+                <label className="text-xs font-semibold text-slate-300 block mb-2">Formação (4v4)</label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(['1-1-1', '2-0-1', '1-0-2'] as FormationType[]).map((f) => (
+                    <button
+                      key={f}
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setSettings({ ...settings, formation: f });
+                      }}
+                      className={`py-2 text-xs font-bold rounded cursor-pointer transition-colors ${
+                        settings.formation === f
+                          ? 'bg-amber-400 text-slate-950'
+                          : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                      }`}
+                    >
+                      {f}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-slate-300 block mb-2">Estilo Tático em Campo</label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {TACTIC_OPTIONS.map((t) => (
+                    <button
+                      key={t.id}
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setSettings({ ...settings, tactic: t.id });
+                      }}
+                      className={`p-2.5 text-left rounded border cursor-pointer transition-colors ${
+                        settings.tactic === t.id
+                          ? 'bg-emerald-600/35 border-emerald-400 text-white'
+                          : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                      }`}
+                    >
+                      <p className="text-xs font-bold">{t.label}</p>
+                      <p className="text-[10px] text-slate-300/90 mt-0.5 leading-snug">{t.desc}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
           </div>
         )}
 

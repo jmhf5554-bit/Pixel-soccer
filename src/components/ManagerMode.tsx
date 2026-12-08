@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { Club, MatchConfig, MatchResult, PixelPlayer } from '../types/game';
+import { Club, FormationType, MatchConfig, MatchResult, PixelPlayer, TacticStyle } from '../types/game';
 import { CLUBS, LEAGUES, getClubById, getClubsByLeague } from '../data/leagues';
 import { ClubCrest, PixelPlayerPreview } from './PixelSpritePreview';
 import { soundEngine } from '../audio/soundEngine';
-import { ArrowLeft, DollarSign, Play, Shield, TrendingUp, Users } from 'lucide-react';
+import { ArrowLeft, Calendar, DollarSign, HeartPulse, Play, Shield, Sparkles, TrendingUp, Users } from 'lucide-react';
 
 interface ManagerModeProps {
   onLaunchMatch: (config: MatchConfig) => void;
@@ -25,11 +25,16 @@ export const ManagerMode: React.FC<ManagerModeProps> = ({ onLaunchMatch, onBackH
   const [selectedLeagueId, setSelectedLeagueId] = useState<string>('br_a');
   const [myClub, setMyClub] = useState<Club | null>(null);
   const [tab, setTab] = useState<'MATCH' | 'SQUAD' | 'MARKET'>('MATCH');
-  const [formation, setFormation] = useState<'4-3-3' | '4-4-2' | '3-5-2'>('4-3-3');
+  const [formation, setFormation] = useState<FormationType>('1-1-1');
+  const [tactic, setTactic] = useState<TacticStyle>('EQUILIBRADO');
   const [round, setRound] = useState(1);
   const [season, setSeason] = useState(1);
   const [table, setTable] = useState<Record<string, TableRow>>({});
   const [academyLevel, setAcademyLevel] = useState(1);
+  const [morale, setMorale] = useState(74);
+  const [fitness, setFitness] = useState(92);
+  const [boardConfidence, setBoardConfidence] = useState(76);
+  const [recentForm, setRecentForm] = useState<('V' | 'E' | 'D')[]>([]);
   const [bannerMsg, setBannerMsg] = useState('');
 
   const selectClub = (club: Club) => {
@@ -46,13 +51,19 @@ export const ManagerMode: React.FC<ManagerModeProps> = ({ onLaunchMatch, onBackH
     setTable(initTable);
     setRound(1);
     setSeason(1);
+    setMorale(74);
+    setFitness(92);
+    setBoardConfidence(76);
+    setRecentForm([]);
   };
 
-  const getNextOpponent = (): Club => {
+  const getOpponentForRound = (r: number): Club => {
     if (!myClub) return CLUBS[0];
     const peers = getClubsByLeague(myClub.leagueId).filter((c) => c.id !== myClub.id);
-    return peers[(round - 1) % Math.max(1, peers.length)] || CLUBS[0];
+    return peers[(r - 1) % Math.max(1, peers.length)] || CLUBS[0];
   };
+
+  const getNextOpponent = (): Club => getOpponentForRound(round);
 
   const applyRoundResults = (oppId: string, myGoals: number, oppGoals: number) => {
     if (!myClub) return;
@@ -87,7 +98,13 @@ export const ManagerMode: React.FC<ManagerModeProps> = ({ onLaunchMatch, onBackH
 
     const totalRounds = Math.max(5, Object.keys(nextTable).length - 1);
     const won = myGoals > oppGoals;
-    const prize = won ? 350 : myGoals === oppGoals ? 160 : 80;
+    const drew = myGoals === oppGoals;
+    const prize = won ? 350 : drew ? 160 : 80;
+
+    setMorale((m) => Math.max(20, Math.min(100, m + (won ? 8 : drew ? 1 : -7))));
+    setBoardConfidence((b) => Math.max(15, Math.min(100, b + (won ? 6 : drew ? 0 : -6))));
+    setFitness((f) => Math.max(55, Math.min(100, f - 6)));
+    setRecentForm((prev) => [...prev.slice(-4), won ? 'V' : drew ? 'E' : 'D']);
 
     if (round >= totalRounds) {
       const sorted = Object.values(nextTable).sort((a, b) => b.pts - a.pts || b.gf - b.ga - (a.gf - a.ga));
@@ -95,6 +112,7 @@ export const ManagerMode: React.FC<ManagerModeProps> = ({ onLaunchMatch, onBackH
       setBannerMsg(`Fim da Temporada ${season}! Campeão: ${champion.name}!`);
       setSeason((s) => s + 1);
       setRound(1);
+      setFitness(96);
       const resetT: Record<string, TableRow> = {};
       Object.keys(nextTable).forEach((id) => {
         resetT[id] = { clubId: id, p: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, pts: 0 };
@@ -124,6 +142,8 @@ export const ManagerMode: React.FC<ManagerModeProps> = ({ onLaunchMatch, onBackH
         autoReplay: true,
         controlMode: 'TEAM',
         cameraZoom: 'NORMAL',
+        formation,
+        tactic,
       },
       onComplete: (res: MatchResult) => {
         applyRoundResults(opp.id, res.homeGoals, res.awayGoals);
@@ -342,36 +362,100 @@ export const ManagerMode: React.FC<ManagerModeProps> = ({ onLaunchMatch, onBackH
 
         {tab === 'MATCH' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-5 bg-[#111d15] border border-emerald-900/60 rounded-lg p-5 space-y-5">
-              <p className="font-pixel text-xs text-amber-400">PRÓXIMO CONFRONTO · RODADA {round}</p>
-              <div className="flex items-center justify-between bg-black/40 p-4 rounded-lg border border-white/10">
-                <div className="text-center">
-                  <ClubCrest kit={myClub.kit} shortName={myClub.shortName} size={52} className="mx-auto" />
-                  <p className="text-xs font-bold text-white mt-1.5">{myClub.name}</p>
-                  <p className="text-[11px] text-amber-400 font-mono-num">OVR {myClub.rating}</p>
+            <div className="lg:col-span-5 space-y-4">
+              <div className="bg-[#111d15] border border-emerald-900/60 rounded-lg p-5 space-y-4">
+                <p className="font-pixel text-xs text-amber-400">PRÓXIMO CONFRONTO · RODADA {round}</p>
+                <div className="flex items-center justify-between bg-black/40 p-4 rounded-lg border border-white/10">
+                  <div className="text-center">
+                    <ClubCrest kit={myClub.kit} shortName={myClub.shortName} size={52} className="mx-auto" />
+                    <p className="text-xs font-bold text-white mt-1.5">{myClub.name}</p>
+                    <p className="text-[11px] text-amber-400 font-mono-num">OVR {myClub.rating}</p>
+                  </div>
+                  <span className="font-pixel text-lg text-slate-400">VS</span>
+                  <div className="text-center">
+                    <ClubCrest kit={nextOpp.kit} shortName={nextOpp.shortName} size={52} className="mx-auto" />
+                    <p className="text-xs font-bold text-white mt-1.5">{nextOpp.name}</p>
+                    <p className="text-[11px] text-slate-400 font-mono-num">OVR {nextOpp.rating}</p>
+                  </div>
                 </div>
-                <span className="font-pixel text-lg text-slate-400">VS</span>
-                <div className="text-center">
-                  <ClubCrest kit={nextOpp.kit} shortName={nextOpp.shortName} size={52} className="mx-auto" />
-                  <p className="text-xs font-bold text-white mt-1.5">{nextOpp.name}</p>
-                  <p className="text-[11px] text-slate-400 font-mono-num">OVR {nextOpp.rating}</p>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    onClick={playNextMatch}
+                    className="py-3 bg-amber-400 hover:bg-amber-300 text-slate-950 font-pixel text-xs rounded flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-slate-950" />
+                    <span>JOGAR</span>
+                  </button>
+                  <button
+                    onClick={simulateRound}
+                    className="py-3 bg-white/10 hover:bg-white/15 text-white font-bold text-xs rounded cursor-pointer"
+                  >
+                    Simular Rodada
+                  </button>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  onClick={playNextMatch}
-                  className="py-3 bg-amber-400 hover:bg-amber-300 text-slate-950 font-pixel text-xs rounded flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Play className="w-3.5 h-3.5 fill-slate-950" />
-                  <span>JOGAR</span>
-                </button>
-                <button
-                  onClick={simulateRound}
-                  className="py-3 bg-white/10 hover:bg-white/15 text-white font-bold text-xs rounded cursor-pointer"
-                >
-                  Simular Rodada
-                </button>
+              {/* Club Morale, Fitness, Board Confidence & Upcoming Schedule */}
+              <div className="bg-[#111d15] border border-emerald-900/60 rounded-lg p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="font-pixel text-[11px] text-emerald-400 flex items-center gap-1.5">
+                    <HeartPulse className="w-3.5 h-3.5" />
+                    ESTADO DO CLUBE
+                  </span>
+                  {recentForm.length > 0 && (
+                    <div className="flex items-center gap-1">
+                      {recentForm.map((rf, i) => (
+                        <span
+                          key={i}
+                          className={`w-4 h-4 rounded-xs text-[9px] font-bold flex items-center justify-center ${
+                            rf === 'V'
+                              ? 'bg-emerald-500 text-slate-950'
+                              : rf === 'E'
+                              ? 'bg-amber-400 text-slate-950'
+                              : 'bg-red-500 text-white'
+                          }`}
+                        >
+                          {rf}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 text-center text-xs font-mono-num">
+                  <div className="bg-black/40 p-2 rounded border border-white/5">
+                    <p className="text-[10px] text-slate-400">Moral</p>
+                    <p className="font-bold text-emerald-400 mt-0.5">{morale}%</p>
+                  </div>
+                  <div className="bg-black/40 p-2 rounded border border-white/5">
+                    <p className="text-[10px] text-slate-400">Forma Física</p>
+                    <p className="font-bold text-sky-400 mt-0.5">{fitness}%</p>
+                  </div>
+                  <div className="bg-black/40 p-2 rounded border border-white/5">
+                    <p className="text-[10px] text-slate-400">Diretoria</p>
+                    <p className="font-bold text-amber-400 mt-0.5">{boardConfidence}%</p>
+                  </div>
+                </div>
+
+                <div className="pt-1 border-t border-white/10">
+                  <p className="text-[10px] uppercase text-slate-400 font-bold mb-1.5 flex items-center gap-1">
+                    <Calendar className="w-3 h-3 text-amber-400" />
+                    Próximos Adversários
+                  </p>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[1, 2, 3].map((offset) => {
+                      const adv = getOpponentForRound(round + offset);
+                      return (
+                        <div key={offset} className="bg-black/35 px-2 py-1.5 rounded text-center border border-white/5">
+                          <p className="text-[9px] text-slate-400 font-mono-num">Rod. {round + offset}</p>
+                          <p className="text-[11px] font-bold text-white truncate">{adv.shortName}</p>
+                          <p className="text-[9px] text-amber-400 font-mono-num">OVR {adv.rating}</p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -424,21 +508,56 @@ export const ManagerMode: React.FC<ManagerModeProps> = ({ onLaunchMatch, onBackH
         {tab === 'SQUAD' && (
           <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-4 bg-[#111d15] border border-emerald-900/60 p-4 rounded-lg">
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-slate-300">Formação:</span>
-                {(['4-3-3', '4-4-2', '3-5-2'] as const).map((f) => (
-                  <button
-                    key={f}
-                    onClick={() => setFormation(f)}
-                    className={`px-3 py-1 text-xs font-bold rounded cursor-pointer ${
-                      formation === f ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-slate-300'
-                    }`}
-                  >
-                    {f}
-                  </button>
-                ))}
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs text-slate-300">Formação:</span>
+                  {(['1-1-1', '2-0-1', '1-0-2'] as const).map((f) => (
+                    <button
+                      key={f}
+                      onClick={() => setFormation(f)}
+                      className={`px-3 py-1 text-xs font-bold rounded cursor-pointer ${
+                        formation === f ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-slate-300'
+                      }`}
+                    >
+                      {f}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs text-slate-300">Tática:</span>
+                  {(
+                    [
+                      { id: 'OFENSIVO', label: 'Ofensivo' },
+                      { id: 'EQUILIBRADO', label: 'Equilibr.' },
+                      { id: 'CONTRA_ATAQUE', label: 'Contra-Atq' },
+                      { id: 'RETRANCADO', label: 'Retranca' },
+                    ] as const
+                  ).map((t) => (
+                    <button
+                      key={t.id}
+                      onClick={() => setTactic(t.id)}
+                      className={`px-2.5 py-1 text-xs font-bold rounded cursor-pointer ${
+                        tactic === t.id ? 'bg-emerald-500 text-slate-950' : 'bg-white/10 text-slate-300'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={() => {
+                    soundEngine.playLevelUp();
+                    setFitness(100);
+                    setMorale((m) => Math.min(100, m + 4));
+                    setBannerMsg('Regeneração física aplicada! Elenco 100% descansado.');
+                  }}
+                  className="px-3 py-1.5 bg-teal-700 hover:bg-teal-600 text-white text-xs font-bold rounded flex items-center gap-1 cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Recuperar Elenco</span>
+                </button>
                 <button
                   onClick={() => {
                     if (myClub.budget < 600) {

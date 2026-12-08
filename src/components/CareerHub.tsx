@@ -180,7 +180,13 @@ export const CareerHub: React.FC<CareerHubProps> = ({ onLaunchMatch, onBackHome 
   const injectHeroIntoClub = (clubId: string) => {
     const club = getClubById(clubId);
     const heroCopy = { ...career.player, id: career.player.id };
-    const updatedPlayers = club.players.map((p, idx) => (idx === 6 ? heroCopy : p));
+    const slotIdx =
+      career.player.position === 'ZAG'
+        ? 1
+        : career.player.position === 'VOL' || career.player.position === 'MEI'
+        ? 2
+        : 3;
+    const updatedPlayers = club.players.map((p, idx) => (idx === slotIdx ? heroCopy : p));
     return { ...club, players: updatedPlayers };
   };
 
@@ -821,6 +827,10 @@ export const CareerHub: React.FC<CareerHubProps> = ({ onLaunchMatch, onBackHome 
               <span className="font-bold text-amber-400">{career.player.ovr}</span>
             </div>
             <div>
+              <span className="text-slate-400">Moral </span>
+              <span className="font-bold text-purple-300">{Math.min(100, 55 + Math.round(career.respect * 0.45))}%</span>
+            </div>
+            <div>
               <span className="text-slate-400">Moedas </span>
               <span className="font-bold text-emerald-400">{career.coins}</span>
             </div>
@@ -1299,6 +1309,44 @@ export const CareerHub: React.FC<CareerHubProps> = ({ onLaunchMatch, onBackHome 
                     >
                       JOGAR PARTIDA OFICIAL
                     </button>
+                  </div>
+
+                  {/* Athlete progression & upcoming opponents */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="bg-black/35 p-3 rounded border border-white/10 grid grid-cols-3 gap-2 text-center text-xs font-mono-num">
+                      <div>
+                        <p className="text-[10px] text-slate-400">Moral</p>
+                        <p className="font-bold text-purple-300 mt-0.5">
+                          {Math.min(100, 55 + Math.round(career.respect * 0.45))}%
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] text-slate-400">Prestígio</p>
+                        <p className="font-bold text-amber-400 mt-0.5">{career.respect}%</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] text-slate-400">Forma Física</p>
+                        <p className="font-bold text-sky-400 mt-0.5">{career.energy}%</p>
+                      </div>
+                    </div>
+
+                    <div className="bg-black/35 p-3 rounded border border-white/10">
+                      <p className="text-[10px] font-bold text-slate-400 uppercase mb-1.5">Próximos Adversários</p>
+                      <div className="flex gap-2">
+                        {getClubsByLeague(activeClub.leagueId)
+                          .filter((c) => c.id !== activeClub.id)
+                          .slice(0, 3)
+                          .map((adv) => (
+                            <div
+                              key={adv.id}
+                              className="flex-1 bg-white/5 px-2 py-1 rounded text-center text-[11px]"
+                            >
+                              <p className="font-bold text-white">{adv.shortName}</p>
+                              <p className="text-[9px] text-amber-400 font-mono-num">OVR {adv.rating}</p>
+                            </div>
+                          ))}
+                      </div>
+                    </div>
                   </div>
 
                   <div>

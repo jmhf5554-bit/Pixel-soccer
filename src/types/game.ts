@@ -85,6 +85,10 @@ export type GameScreen =
   | 'PRE_MATCH'
   | 'MATCH_PLAY';
 
+export type FormationType = '1-1-1' | '2-0-1' | '1-0-2';
+
+export type TacticStyle = 'OFENSIVO' | 'EQUILIBRADO' | 'CONTRA_ATAQUE' | 'RETRANCADO';
+
 export interface MatchSettings {
   durationSeconds: number; // e.g., 90s, 120s, 180s
   difficulty: 'FACIL' | 'MEDIO' | 'DIFICIL' | 'LENDA';
@@ -92,6 +96,8 @@ export interface MatchSettings {
   autoReplay: boolean;
   controlMode: 'TEAM' | 'PRO'; // PRO = control only your career player
   cameraZoom: 'NORMAL' | 'CLOSE';
+  formation?: FormationType;
+  tactic?: TacticStyle;
 }
 
 export interface MatchConfig {
@@ -120,6 +126,10 @@ export interface MatchResult {
   possessionHome: number;
   shotsHome: number;
   shotsAway: number;
+  passesHome?: number;
+  passesAway?: number;
+  yellowCardsHome?: number;
+  yellowCardsAway?: number;
 }
 
 export interface ReplayEntity {
@@ -133,6 +143,7 @@ export interface ReplayEntity {
   isGk: boolean;
   isKicking: boolean;
   isDiving: number; // -1 up, 1 down, 0 none
+  isSliding?: boolean;
   number: number;
   appearance: PlayerAppearance;
 }
