@@ -233,8 +233,8 @@ export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onEx
       ctx.fillStyle = '#3c8f1f';
       ctx.fillRect(0, STADIUM_TOP, WORLD_W, WORLD_H - STADIUM_TOP);
 
-      // Vertical grass stripes across wide stadium turf
-      const stripeCount = 20;
+      // Vertical grass stripes across compact 4v4 turf
+      const stripeCount = 16;
       const stripeW = (PITCH_R - PITCH_L) / stripeCount;
       for (let i = 0; i < stripeCount; i++) {
         ctx.fillStyle = i % 2 === 0 ? '#50ba2d' : '#45a824';
@@ -247,7 +247,7 @@ export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onEx
       ctx.strokeRect(PITCH_L, PITCH_T, PITCH_R - PITCH_L, PITCH_B - PITCH_T);
 
       // Corner quarter-circle arcs
-      const cRad = 18;
+      const cRad = 16;
       [
         [PITCH_L, PITCH_T, 0, Math.PI * 0.5],
         [PITCH_R, PITCH_T, Math.PI * 0.5, Math.PI],
@@ -266,12 +266,12 @@ export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onEx
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(PITCH_CX, PITCH_CY, 96, 0, Math.PI * 2);
+      ctx.arc(PITCH_CX, PITCH_CY, 76, 0, Math.PI * 2);
       ctx.stroke();
 
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.arc(PITCH_CX, PITCH_CY, 5.5, 0, Math.PI * 2);
+      ctx.arc(PITCH_CX, PITCH_CY, 5, 0, Math.PI * 2);
       ctx.fill();
 
       // Penalty boxes
@@ -280,21 +280,21 @@ export const MatchEngine: React.FC<MatchEngineProps> = ({ config, onFinish, onEx
 
       // Penalty box arcs (Meia-lua)
       ctx.beginPath();
-      ctx.arc(PITCH_L + 145, PITCH_CY, 84, -0.68, 0.68);
+      ctx.arc(PITCH_L + 114, PITCH_CY, 66, -0.68, 0.68);
       ctx.stroke();
       ctx.beginPath();
-      ctx.arc(PITCH_R - 145, PITCH_CY, 84, Math.PI - 0.68, Math.PI + 0.68);
+      ctx.arc(PITCH_R - 114, PITCH_CY, 66, Math.PI - 0.68, Math.PI + 0.68);
       ctx.stroke();
 
       // Penalty spots
       ctx.beginPath();
-      ctx.arc(PITCH_L + 145, PITCH_CY, 4, 0, Math.PI * 2);
-      ctx.arc(PITCH_R - 145, PITCH_CY, 4, 0, Math.PI * 2);
+      ctx.arc(PITCH_L + 114, PITCH_CY, 3.8, 0, Math.PI * 2);
+      ctx.arc(PITCH_R - 114, PITCH_CY, 3.8, 0, Math.PI * 2);
       ctx.fill();
 
       // 6-yard boxes
-      ctx.strokeRect(PITCH_L, PITCH_CY - 102, 72, 204);
-      ctx.strokeRect(PITCH_R - 72, PITCH_CY - 102, 72, 204);
+      ctx.strokeRect(PITCH_L, PITCH_CY - 82, 58, 164);
+      ctx.strokeRect(PITCH_R - 58, PITCH_CY - 82, 58, 164);
 
       // Left Goal (Net with multi-string ripple!)
       const leftShake = sim.netRippleLeft > 0 ? Math.sin(sim.netRippleLeft * 0.9) * 6 : 0;

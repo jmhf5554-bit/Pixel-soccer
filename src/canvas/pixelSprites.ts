@@ -164,19 +164,13 @@ export function drawPixelPlayer(ctx: CanvasRenderingContext2D, opts: DrawPlayerO
     // Low horizontal turf slide pose
     ctx.translate(facing * -2 * p, 0.8 * p);
   } else {
-    // Walk / celebration bounce & subtle sprint forward lean
+    // Walk / sprint / celebration upright bounce (no crooked sprite tilt)
     const bob = isMoving
-      ? Math.abs(Math.sin(animFrame * 0.32)) * -1.55
+      ? Math.abs(Math.sin(animFrame * 0.34)) * -1.35
       : isCelebrating
       ? Math.abs(Math.sin(animFrame * 0.38)) * -3.8
       : Math.sin(animFrame * 0.08) * 0.25;
     ctx.translate(0, bob * p);
-
-    if (isMoving && !isKicking) {
-      ctx.rotate(facing * 0.07);
-    } else if (isKicking) {
-      ctx.rotate(facing * -0.08);
-    }
   }
 
   // Flip horizontally if facing left when running sideways, except keep text crisp

@@ -4,19 +4,19 @@ import { soundEngine } from '../audio/soundEngine';
 export const VIEW_W = 960;
 export const VIEW_H = 540;
 
-export const WORLD_W = 1960;
-export const WORLD_H = 920;
-export const STADIUM_TOP = 132;
-export const PITCH_L = 96;
-export const PITCH_R = WORLD_W - 96;
+export const WORLD_W = 1380;
+export const WORLD_H = 700;
+export const STADIUM_TOP = 124;
+export const PITCH_L = 80;
+export const PITCH_R = WORLD_W - 80;
 export const PITCH_T = STADIUM_TOP + 24;
-export const PITCH_B = WORLD_H - 36;
+export const PITCH_B = WORLD_H - 32;
 export const PITCH_CX = (PITCH_L + PITCH_R) / 2;
 export const PITCH_CY = (PITCH_T + PITCH_B) / 2;
-export const GOAL_TOP = PITCH_CY - 68;
-export const GOAL_BOT = PITCH_CY + 68;
-export const PEN_BOX_W = 210;
-export const PEN_BOX_H = 340;
+export const GOAL_TOP = PITCH_CY - 62;
+export const GOAL_BOT = PITCH_CY + 62;
+export const PEN_BOX_W = 165;
+export const PEN_BOX_H = 264;
 
 export type EnginePhase =
   | 'WARMUP'
@@ -505,7 +505,7 @@ function findBestPassTarget(
     const dot = (dx * aimX + dy * aimY) / dist;
     const forwardBonus = preferForward ? dx * dir * 0.45 : 0;
     const gkPenalty = m.isGk ? -140 : 0;
-    const sc = dot * 165 - dist * 0.18 + forwardBonus + gkPenalty;
+    const sc = dot * 165 - dist * 0.14 + forwardBonus + gkPenalty;
     if (sc > bestScore) {
       bestScore = sc;
       best = m;
@@ -598,8 +598,8 @@ export function stepSoccerSim(
   if (sim.phase === 'GOAL_BANNER') {
     sim.goalBannerTimer -= 1;
     const scoringTeam = sim.lastTouchTeam;
-    const cornerX = scoringTeam === 'home' ? PITCH_R - 70 : PITCH_L + 70;
-    const cornerY = sim.ballY < PITCH_CY ? PITCH_T + 58 : PITCH_B - 58;
+    const cornerX = scoringTeam === 'home' ? PITCH_R - 55 : PITCH_L + 55;
+    const cornerY = sim.ballY < PITCH_CY ? PITCH_T + 46 : PITCH_B - 46;
 
     // Settle ball inside net
     sim.ballX += sim.ballVx * 0.45;
@@ -975,11 +975,11 @@ export function stepSoccerSim(
         let tx = target.x + target.vx * 12;
         let ty = target.y + target.vy * 10;
         if (mode === 'THROUGH') {
-          tx = Math.max(PITCH_L + 40, Math.min(PITCH_R - 40, target.x + dir * 145));
-          ty = Math.max(PITCH_T + 25, Math.min(PITCH_B - 25, target.y + iy * 42));
+          tx = Math.max(PITCH_L + 35, Math.min(PITCH_R - 35, target.x + dir * 105));
+          ty = Math.max(PITCH_T + 20, Math.min(PITCH_B - 20, target.y + iy * 36));
         } else if (mode === 'CROSS') {
-          tx = controlled.team === 'home' ? PITCH_R - 175 : PITCH_L + 175;
-          ty = PITCH_CY + (Math.random() - 0.5) * 84;
+          tx = controlled.team === 'home' ? PITCH_R - 140 : PITCH_L + 140;
+          ty = PITCH_CY + (Math.random() - 0.5) * 70;
         }
 
         const ang = Math.atan2(ty - sim.ballY, tx - sim.ballX);
@@ -987,8 +987,8 @@ export function stepSoccerSim(
         const passAttr = controlled.playerData.attributes.passing / 100;
         const spd =
           mode === 'CROSS'
-            ? Math.min(14.5, Math.max(8.0, dist * 0.036))
-            : Math.min(15.2, Math.max(7.6, dist * (0.043 + passAttr * 0.004)));
+            ? Math.min(13.6, Math.max(7.6, dist * 0.038))
+            : Math.min(14.0, Math.max(7.2, dist * (0.044 + passAttr * 0.004)));
 
         sim.carrierId = null;
         sim.incomingPassTargetId = target.id;
@@ -1143,8 +1143,8 @@ export function stepSoccerSim(
       const baseGkX = p.team === 'home' ? PITCH_L + 26 : PITCH_R - 26;
       const dir = p.team === 'home' ? 1 : -1;
       const threatClose =
-        (p.team === 'home' && sim.ballX < PITCH_L + 185 && Math.abs(sim.ballY - PITCH_CY) < 150) ||
-        (p.team === 'away' && sim.ballX > PITCH_R - 185 && Math.abs(sim.ballY - PITCH_CY) < 150);
+        (p.team === 'home' && sim.ballX < PITCH_L + 155 && Math.abs(sim.ballY - PITCH_CY) < 120) ||
+        (p.team === 'away' && sim.ballX > PITCH_R - 155 && Math.abs(sim.ballY - PITCH_CY) < 120);
 
       const gkX = threatClose ? baseGkX + dir * 24 : baseGkX;
       const incoming =
@@ -1250,44 +1250,44 @@ export function stepSoccerSim(
 
       const tacticLineOffset =
         teamTactic === 'OFENSIVO'
-          ? 125 * dir
+          ? 95 * dir
           : teamTactic === 'RETRANCADO'
-          ? -145 * dir
+          ? -105 * dir
           : teamTactic === 'CONTRA_ATAQUE'
           ? teamHasBall
-            ? 145 * dir
-            : -95 * dir
+            ? 110 * dir
+            : -75 * dir
           : 0;
       const ballFollowSpan =
-        teamTactic === 'OFENSIVO' ? 410 : teamTactic === 'RETRANCADO' ? 230 : 340;
+        teamTactic === 'OFENSIVO' ? 300 : teamTactic === 'RETRANCADO' ? 180 : 250;
 
       let tx = p.homeX + ballRatio * ballFollowSpan + tacticLineOffset;
       let ty = p.homeY + (sim.ballY - PITCH_CY) * 0.44;
 
       if (sim.carrierId === p.id) {
         // AI carrier dribbles toward opponent goal while weaving around pressure
-        const goalX = dir > 0 ? PITCH_R - 55 : PITCH_L + 55;
+        const goalX = dir > 0 ? PITCH_R - 48 : PITCH_L + 48;
         tx = goalX;
-        ty = PITCH_CY + Math.sin(sim.tick * 0.05 + p.number) * 86;
+        ty = PITCH_CY + Math.sin(sim.tick * 0.05 + p.number) * 72;
       } else if (isIncomingReceiver) {
         // Actively run onto incoming pass trajectory!
         tx = sim.ballX + sim.ballVx * 9;
         ty = sim.ballY + sim.ballVy * 9;
       } else {
         if (teamHasBall && (p.role === 'FWD' || (teamTactic === 'OFENSIVO' && p.role === 'MID'))) {
-          const forwardReach = teamTactic === 'CONTRA_ATAQUE' ? 360 : teamTactic === 'OFENSIVO' ? 320 : 265;
-          tx = Math.max(PITCH_L + 130, Math.min(PITCH_R - 130, sim.ballX + dir * forwardReach));
+          const forwardReach = teamTactic === 'CONTRA_ATAQUE' ? 260 : teamTactic === 'OFENSIVO' ? 230 : 190;
+          tx = Math.max(PITCH_L + 95, Math.min(PITCH_R - 95, sim.ballX + dir * forwardReach));
           // Spread out into an open flank/channel away from carrier's Y band!
           const carrierY = carrier ? carrier.y : sim.ballY;
-          const sideSpread = p.homeY <= PITCH_CY ? -95 : 95;
-          ty = Math.abs(p.homeY - carrierY) < 95 ? carrierY + sideSpread * 1.45 : p.homeY + Math.sin(sim.tick * 0.03 + p.number) * 55;
+          const sideSpread = p.homeY <= PITCH_CY ? -78 : 78;
+          ty = Math.abs(p.homeY - carrierY) < 80 ? carrierY + sideSpread * 1.4 : p.homeY + Math.sin(sim.tick * 0.03 + p.number) * 48;
         } else if (!teamHasBall && (p.role === 'DEF' || (teamTactic === 'RETRANCADO' && p.role === 'MID'))) {
           // Goal-side defensive cover block
-          const ownGoalX = p.team === 'home' ? PITCH_L + 185 : PITCH_R - 185;
+          const ownGoalX = p.team === 'home' ? PITCH_L + 145 : PITCH_R - 145;
           const ballInDefHalf = (p.team === 'home' && sim.ballX < PITCH_CX) || (p.team === 'away' && sim.ballX > PITCH_CX);
           if (ballInDefHalf || teamTactic === 'RETRANCADO') {
             tx = (ownGoalX + sim.ballX) * (teamTactic === 'RETRANCADO' ? 0.36 : 0.48);
-            ty = (PITCH_CY + sim.ballY) * 0.5 + (p.homeY < PITCH_CY ? -46 : 46);
+            ty = (PITCH_CY + sim.ballY) * 0.5 + (p.homeY < PITCH_CY ? -40 : 40);
           }
         }
 
@@ -1297,8 +1297,8 @@ export function stepSoccerSim(
         }
       }
 
-      tx = Math.max(PITCH_L + 28, Math.min(PITCH_R - 28, tx));
-      ty = Math.max(PITCH_T + 20, Math.min(PITCH_B - 20, ty));
+      tx = Math.max(PITCH_L + 24, Math.min(PITCH_R - 24, tx));
+      ty = Math.max(PITCH_T + 18, Math.min(PITCH_B - 18, ty));
 
       const dx = tx - p.x;
       const dy = ty - p.y;
@@ -1325,7 +1325,7 @@ export function stepSoccerSim(
         const distToGoal = Math.hypot(goalX - p.x, PITCH_CY - p.y);
         const shotTrigger = teamTactic === 'OFENSIVO' ? 0.068 : teamTactic === 'RETRANCADO' ? 0.04 : 0.055;
 
-        if (distToGoal < 365 && Math.random() < shotTrigger * aiMult) {
+        if (distToGoal < 290 && Math.random() < shotTrigger * aiMult) {
           // AI Shot!
           const ang = Math.atan2(PITCH_CY + (Math.random() - 0.5) * 96 - sim.ballY, goalX - sim.ballX);
           const spd = 10.2 + Math.random() * 4.4;
